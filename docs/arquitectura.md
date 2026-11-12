@@ -59,4 +59,8 @@ Los modelos `MaintenanceActivityConcept` y `MaintenanceActivitySuboption` forman
 
 Las Policies usan permisos separados por catálogo y verifican rol, permiso y estado activo de la cadena para consulta operativa. Los Resources filtran en servidor y sus acciones de activar/desactivar vuelven a autorizar mediante Policy. No se crean programas por Servicio ni relaciones con Periodos, inventarios o actividades ejecutadas.
 
+## MV-032-A — extensión del concepto
+
+`MaintenanceActivityConcept` mantiene la jerarquía existente y agrega una relación opcional `unit()` hacia `MaintenanceUnit`. El Resource carga categoría y unidad anticipadamente, muestra código, unidad y símbolo, y busca por código. El selector limita nuevas opciones a unidades activas, conserva la opción histórica inactiva durante edición y el modelo repite esa validación en servidor. La Policy y los permisos de MV-032 no cambian.
+
 Pruebas funcionales: `MaintenancePeriodLifecycleTest` sobre SQLite en memoria, con el guard original intacto. Concurrencia: `MaintenancePeriodConcurrencyTest` sobre instancia MariaDB desechable, conexiones en procesos PHP separados y comprobación de esperas reales InnoDB; `MariaDbTestCase` valida socket/directorio/base/servidor sin red antes de migrar. No ejecuta pruebas sobre la conexión operativa; sin opt-in explícito, esos casos se omiten con motivo visible.

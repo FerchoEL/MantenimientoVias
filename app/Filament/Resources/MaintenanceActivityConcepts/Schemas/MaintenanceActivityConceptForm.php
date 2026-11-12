@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\MaintenanceActivityConcepts\Schemas;
 
 use App\Models\MaintenanceActivityConcept;
+use App\Models\MaintenanceUnit;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -32,6 +33,21 @@ class MaintenanceActivityConceptForm
                     ->searchable()
                     ->preload()
                     ->required(),
+                TextInput::make('code')->label('Código oficial')->maxLength(30),
+                Select::make('maintenance_unit_id')
+                    ->label('Unidad de medida')
+                    ->relationship('unit', 'name', function (Builder $query, Select $component): Builder {
+                        $query->where('active', true);
+                        $record = $component->getRecord();
+                        if ($record instanceof MaintenanceActivityConcept && $record->maintenance_unit_id !== null) {
+                            $query->orWhereKey($record->maintenance_unit_id);
+                        }
+
+                        return $query;
+                    })
+                    ->getOptionLabelFromRecordUsing(fn (MaintenanceUnit $unit): string => "{$unit->name} ({$unit->symbol})")
+                    ->searchable()
+                    ->preload(),
                 TextInput::make('name')->label('Nombre')->required()->maxLength(160)
                     ->unique(modifyRuleUsing: fn (Unique $rule, Get $get): Unique => $rule->where('maintenance_activity_category_id', $get('maintenance_activity_category_id'))),
                 Textarea::make('description')->label('Descripción')->nullable(),

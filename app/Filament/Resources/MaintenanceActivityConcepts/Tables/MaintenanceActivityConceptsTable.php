@@ -19,8 +19,11 @@ class MaintenanceActivityConceptsTable
     {
         return $table
             ->columns([
+                TextColumn::make('code')->label('Código')->searchable()->sortable(),
                 TextColumn::make('category.name')->label('Categoría')->searchable()->sortable(),
                 TextColumn::make('name')->label('Nombre')->searchable()->sortable(),
+                TextColumn::make('unit.name')->label('Unidad')->searchable()->sortable(),
+                TextColumn::make('unit.symbol')->label('Símbolo')->searchable(),
                 TextColumn::make('sort_order')->label('Orden')->sortable(),
                 IconColumn::make('active')->label('Activo')->boolean(),
             ])

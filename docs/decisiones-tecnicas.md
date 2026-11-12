@@ -660,3 +660,11 @@ Conceptos y subopciones tienen nombre de hasta 160 caracteres, descripción opci
 Se agregan permisos separados `maintenance.activity-concept.*`, `maintenance.activity-suboption.*` y `maintenance.unit.*` para view/create/update. Administrador y Jefe de supervisores reciben gestión; los tres roles reciben consulta operativa. Las Policies exigen rol y permiso, y Supervisores solo consultan registros activos cuya cadena padre también esté activa. No se altera la autorización existente de captura de actividades.
 
 La unidad se mantiene independiente porque la fuente no decide si un concepto tiene una unidad predeterminada, varias unidades o si la selección vive en la actividad planificada. No se añaden `code`, `unit_of_measure`, `location_type` ni `inventory_behavior` al concepto: esos campos aparecen en el diseño conceptual futuro y sus reglas siguen pendientes (incluidos P-01 y la tensión `either/none`). No se crean relaciones con Servicios, Periodos, programas, inventarios o actividades ejecutadas.
+
+## MV-032-A — códigos y unidad predeterminada por concepto — 2026-11-12
+
+Responsable funcional: usuario responsable del proyecto. MV-032-A corrige el límite anterior: cada concepto puede tener un `code` textual nullable de hasta 30 caracteres y una `maintenance_unit_id` nullable. Se agregó una migración incremental; no se modificó la migración original de MV-032. La FK hacia `maintenance_units` es restrictiva y un índice no único soporta la búsqueda por código.
+
+El código se normaliza recortando sus extremos, conserva formato y ceros significativos, y no se autogenera. No se creó `UNIQUE(code)`: no se encontró `Formatos para Servicios - 2026.xlsx` en las fuentes del repositorio y los documentos consultados no establecen el ámbito de unicidad. La decisión queda pendiente de confirmar contra el catálogo oficial.
+
+La unidad predeterminada se selecciona exclusivamente desde el catálogo de unidades. Se permite ausencia de unidad para compatibilidad histórica. Una nueva asignación debe usar una unidad activa; una relación previa permanece válida al desactivarse la unidad y puede consultarse o corregirse por los roles administradores. Esta corrección no agrega permisos, inventario, planificación, actividades ejecutadas ni snapshots; el futuro módulo de captura deberá conservar los valores históricos que aplique.

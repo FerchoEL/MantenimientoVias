@@ -13,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
-#[Fillable(['maintenance_activity_category_id', 'name', 'description', 'active', 'sort_order'])]
+#[Fillable(['maintenance_activity_category_id', 'code', 'maintenance_unit_id', 'name', 'description', 'active', 'sort_order'])]
 class MaintenanceActivityConcept extends Model
 {
     /** @use HasFactory<MaintenanceActivityConceptFactory> */
@@ -22,16 +22,28 @@ class MaintenanceActivityConcept extends Model
     protected static function booted(): void
     {
         static::saving(function (MaintenanceActivityConcept $concept): void {
+            $concept->code = $concept->code === null ? null : trim((string) $concept->code);
+            $concept->code = $concept->code === '' ? null : $concept->code;
             $concept->name = trim((string) $concept->name);
             $concept->description = $concept->description === null ? null : trim((string) $concept->description);
 
             Validator::make($concept->getAttributes(), [
                 'maintenance_activity_category_id' => ['required', 'integer', 'exists:maintenance_activity_categories,id'],
+                'code' => ['nullable', 'string', 'max:30'],
+                'maintenance_unit_id' => ['nullable', 'integer', 'exists:maintenance_units,id'],
                 'name' => ['required', 'string', 'max:160'],
                 'description' => ['nullable', 'string'],
                 'active' => ['required', 'boolean'],
                 'sort_order' => ['required', 'integer', 'min:0', 'max:2147483647'],
             ])->validate();
+
+            if ($concept->maintenance_unit_id !== null
+                && $concept->isDirty('maintenance_unit_id')
+                && ! MaintenanceUnit::query()->whereKey($concept->maintenance_unit_id)->where('active', true)->exists()) {
+                throw ValidationException::withMessages([
+                    'maintenance_unit_id' => 'La unidad de medida debe estar activa para una nueva asignación.',
+                ]);
+            }
         });
 
         static::deleting(function (): void {
@@ -45,6 +57,12 @@ class MaintenanceActivityConcept extends Model
     public function category(): BelongsTo
     {
         return $this->belongsTo(MaintenanceActivityCategory::class, 'maintenance_activity_category_id');
+    }
+
+    /** @return BelongsTo<MaintenanceUnit, $this> */
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(MaintenanceUnit::class, 'maintenance_unit_id');
     }
 
     /** @return HasMany<MaintenanceActivitySuboption, $this> */

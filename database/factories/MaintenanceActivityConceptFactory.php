@@ -20,6 +20,8 @@ class MaintenanceActivityConceptFactory extends Factory
     {
         return [
             'maintenance_activity_category_id' => MaintenanceActivityCategory::factory(),
+            'code' => null,
+            'maintenance_unit_id' => null,
             'name' => fake()->unique()->words(2, true),
             'description' => null,
             'active' => true,

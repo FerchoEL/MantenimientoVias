@@ -583,8 +583,8 @@ Modelo: `App\Models\MaintenanceActivityCategory`; factory solo para pruebas. La 
 
 | Tabla | Campos principales | Restricciones |
 |---|---|---|
-| `maintenance_activity_concepts` | `maintenance_activity_category_id`, `name` VARCHAR(160), `description`, `active`, `sort_order` | FK restrictiva a categoría; UNIQUE(categoría, nombre) |
+| `maintenance_activity_concepts` | `maintenance_activity_category_id`, `code` VARCHAR(30) nullable, `maintenance_unit_id` nullable, `name` VARCHAR(160), `description`, `active`, `sort_order` | FK restrictiva a categoría y unidad; UNIQUE(categoría, nombre); índice no único de código |
 | `maintenance_activity_suboptions` | `maintenance_activity_concept_id`, `name` VARCHAR(160), `description`, `active`, `sort_order` | FK restrictiva a concepto; UNIQUE(concepto, nombre) |
 | `maintenance_units` | `name` VARCHAR(100), `symbol` VARCHAR(20), `description`, `active`, `sort_order` | UNIQUE(name), UNIQUE(symbol) |
 
-Los tres modelos tienen timestamps, cast booleano/entero y callback de validación. La consulta operativa usa scopes `activeOrdered`; Concept y Suboption requieren además categoría/concepto y categoría activos. No se agrega código, relación de unidad al concepto, ubicación ni comportamiento de inventario porque la fuente no fija esas reglas. FKs a catálogos futuros se decidirán en las actividades de planificación/ejecución.
+Los tres modelos tienen timestamps, cast booleano/entero y callback de validación. La consulta operativa usa scopes `activeOrdered`; Concept y Suboption requieren además categoría/concepto y categoría activos. MV-032-A añade al concepto el código oficial textual opcional y una FK opcional hacia la unidad predeterminada. El código conserva ceros significativos y no tiene UNIQUE, porque no fue posible comprobar la regla de unicidad en el formato oficial ausente. La FK usa `RESTRICT`; una unidad inactiva puede permanecer ligada a un concepto histórico, pero no acepta nuevas asignaciones. Ubicación y comportamiento de inventario siguen fuera de alcance.

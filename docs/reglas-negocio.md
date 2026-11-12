@@ -92,3 +92,9 @@ El nombre es obligatorio, se recortan espacios exteriores, admite hasta 100 cara
 Un concepto pertenece a una categoría; una subopción pertenece a un concepto. Las relaciones son jerárquicas y no obligan a que cada concepto tenga subopciones. El mismo nombre puede repetirse en categorías o conceptos distintos, pero no dentro del mismo padre. Conceptos, subopciones y unidades pueden activarse/desactivarse y conservan sus referencias históricas; no se eliminan físicamente.
 
 Administrador y Jefe de supervisores administran los tres catálogos con permisos específicos. Supervisor solo consulta registros activos y no adquiere administración mediante `maintenance.activity.update` ni permisos equivalentes de captura. Las unidades se consultan como catálogo global independiente; no se asignan automáticamente a conceptos ni se crean actividades al registrar cualquiera de estos catálogos.
+
+## MV-032-A — códigos oficiales y unidad predeterminada — 2026-11-12
+
+Un concepto puede conservar un código oficial opcional de hasta 30 caracteres, tratado siempre como texto y sin generar valores automáticamente. Se recortan solo los espacios exteriores y se preservan los ceros significativos. Cada concepto puede referenciar una única unidad predeterminada del catálogo global, también opcional para conservar registros existentes. Las nuevas asignaciones requieren una unidad activa; si una unidad ya vinculada se desactiva, la referencia se conserva y sigue disponible para consulta administrativa.
+
+No se establece unicidad para el código: el archivo oficial requerido no está disponible y la fuente comprobable no define si el código es global o depende de la categoría. No se crean unidades, conceptos, actividades, inventarios ni snapshots automáticos. Un futuro módulo de actividades deberá conservar el código y unidad efectivamente utilizados mediante el mecanismo histórico que se apruebe entonces.

@@ -38,7 +38,7 @@ class MaintenanceActivityConceptResource extends Resource
 
     public static function getEloquentQuery(): Builder
     {
-        $query = parent::getEloquentQuery()->with('category');
+        $query = parent::getEloquentQuery()->with(['category', 'unit']);
         $user = Auth::user();
 
         if ($user !== null && ! $user->hasRole(['Administrador', 'Jefe de supervisores'], 'web')) {
