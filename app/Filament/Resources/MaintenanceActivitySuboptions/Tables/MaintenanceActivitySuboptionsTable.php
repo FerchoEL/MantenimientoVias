@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\MaintenanceActivitySuboptions\Tables;
 
+use App\Models\MaintenanceActivityCategory;
 use App\Models\MaintenanceActivitySuboption;
 use Filament\Actions\Action;
 use Filament\Actions\BulkActionGroup;
@@ -12,6 +13,7 @@ use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
 
 class MaintenanceActivitySuboptionsTable
 {
@@ -26,6 +28,16 @@ class MaintenanceActivitySuboptionsTable
                 IconColumn::make('active')->label('Activo')->boolean(),
             ])
             ->filters([
+                SelectFilter::make('maintenance_activity_category_id')
+                    ->label('Categoría')
+                    ->options(fn (): array => MaintenanceActivityCategory::query()->orderBy('sort_order')->orderBy('name')->pluck('name', 'id')->all())
+                    ->query(fn (Builder $query, array $data): Builder => $query->when(
+                        $data['value'] ?? null,
+                        fn (Builder $query, int|string $categoryId): Builder => $query->whereHas(
+                            'concept',
+                            fn (Builder $concept): Builder => $concept->where('maintenance_activity_category_id', $categoryId),
+                        ),
+                    )),
                 SelectFilter::make('maintenance_activity_concept_id')->label('Concepto')->relationship('concept', 'name')->searchable()->preload(),
                 SelectFilter::make('active')->label('Estado')->options([true => 'Activo', false => 'Inactivo']),
             ])
