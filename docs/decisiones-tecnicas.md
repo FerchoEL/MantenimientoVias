@@ -282,6 +282,33 @@ modificaron; aplicación pendiente de corrección manual y nueva revisión de da
 
 Responsable: empresa. Google Cloud Storage sigue sin método de facturación proporcionado o autorizado. No se elige proveedor alterno ni se implementa carga, consulta o reemplazo de croquis hasta contar con esa decisión corporativa.
 
+## MV-018 — croquis técnicos privados en GCS — 2026-11-17
+
+Referencia: solicitud explícita MV-018 del responsable del proyecto, 2026-11-17.
+Responsable: usuario responsable del proyecto. Esta decisión posterior confirma la
+integración GCS y sustituye el bloqueo corporativo registrado el 2026-11-04, que
+se conserva como historial.
+
+- El disco se selecciona con `MAINTENANCE_IMAGE_DISK` y no cambia el disco global
+  de Laravel. Cada croquis se guarda privado con ruta generada por el servidor:
+  `mantenimiento-vias/croquis/vias/{track_id}/{uuid}.{extension}`. MariaDB solo
+  registra `tracks.sketch_disk` y `tracks.sketch_path`; no hay migración ni blob.
+- Se aceptan JPEG, PNG y WebP de hasta 10 MB por defecto, con límite de píxeles
+  configurable. Se valida contenido real mediante `finfo` y `getimagesize`,
+  extensión coherente, archivo no vacío e integridad. GD está disponible e
+  Imagick no; por decisión expresa el archivo aprobado se conserva idéntico, sin
+  redimensionar, corregir orientación, recomprimir ni convertir color/transparencia.
+- Un reemplazo primero guarda el nuevo objeto y después actualiza la referencia
+  de la vía bajo transacción y bloqueo. Si falla esa actualización se intenta
+  borrar solo el objeto nuevo sin referencia. El objeto previo no se borra: la
+  retención y limpieza de versiones históricas quedan pendientes de una política
+  aprobada.
+- La consulta privada usa una ruta autenticada que vuelve a evaluar
+  `TrackPolicy::view` y transmite el objeto por stream. No persiste ni expone
+  URLs públicas o firmadas. La Policy actual permite Administrador y Jefe de
+  supervisores; un Supervisor solo podrá consultar si una regla posterior le
+  concede `view` sobre esa vía, sin que MV-018 altere permisos existentes.
+
 ## MV-019/MV-020 — validación y demostración — 2026-11-04
 
 Responsable: usuario responsable del proyecto. La revisión integral confirmó que los catálogos de Clientes, Plantas, Vías, Cambios y Tramos se pueden demostrar sin MV-018. La demostración debe excluir croquis y nube, y usar SQLite `:memory:` o un entorno aislado autorizado, nunca seeders o datos de demostración en MariaDB de desarrollo.

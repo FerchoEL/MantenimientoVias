@@ -21,6 +21,21 @@ Saldo por `plant_materials` y movimientos auditados. Transacciones y bloqueo sob
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 
+## MV-018 — croquis técnicos privados (17-11-2026)
+
+Los croquis de Vías usan Laravel Filesystem con el disco indicado por
+`MAINTENANCE_IMAGE_DISK` (GCS en la configuración autorizada). Se transmiten al
+navegador mediante un controlador autenticado y `TrackPolicy::view`; la aplicación
+no entrega URLs públicas ni presume que `temporaryUrl()` esté disponible. El
+objeto se carga con un nombre UUID generado en servidor y la base de datos guarda
+solo disco y ruta.
+
+La validación inspecciona bytes, MIME, extensión, dimensiones, píxeles y tamaño.
+El archivo técnico aceptado se almacena sin transformación para preservar toda su
+resolución, detalle, color y transparencia; la regla previa de evidencia general
+sobre orientación, WebP y miniaturas no se aplica a este tipo documental. El
+reemplazo conserva el objeto anterior mientras no exista política de retención.
+
 ## MV-027 — frontera de autorización implementada — 2026-11-10
 
 `MaintenanceServiceSupervisor::currentFor(User)` concentra la vigencia inclusiva de una misma fila. El scope explícito `MaintenanceService::visibleTo(?User)` verifica `viewAny`, conserva precedencia Administrador/Jefe y aplica `whereHas` para Supervisor. No hay scope global dependiente de autenticación; los consumidores deben optar por el scope o autorizar por Policy.

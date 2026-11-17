@@ -85,7 +85,10 @@ TrackSection, interfaces y permisos específicos quedan fuera de este bloque.
   código. No existe `track_id` en `track_switches`.
 - Modelos tipados `Track::plant()`, `TrackSwitch::plant()`, `Plant::tracks()` y
   `Plant::trackSwitches()`; factories asignan una planta por defecto. `active`
-  se castea a boolean. No hay SoftDeletes ni carga de croquis.
+  se castea a boolean. No hay SoftDeletes. Desde MV-018, `sketch_disk` y
+  `sketch_path` identifican un único croquis privado fuera de la base de datos;
+  al reemplazarlo, la referencia cambia y el objeto anterior se conserva hasta
+  que se apruebe su retención.
 - Ajuste aprobado el 2026-11-03: el código opcional de Track también es único
   por Planta cuando no es `NULL`, mediante una migración incremental que conserva
   el índice `(plant_id, name)`. Se permiten varios códigos `NULL` por Planta y

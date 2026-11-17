@@ -4,6 +4,7 @@ namespace App\Filament\Resources\Tracks\Schemas;
 
 use App\Models\Plant;
 use App\Models\Track;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -65,6 +66,15 @@ class TrackForm
                         'max' => 'El código no puede superar los 50 caracteres.',
                         'unique' => 'Ya existe una vía con ese código para la planta seleccionada.',
                     ]),
+                FileUpload::make('sketch_upload')
+                    ->label('Croquis técnico')
+                    ->disk('local')
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                    ->maxSize((int) config('maintenance.sketch.max_upload_kilobytes'))
+                    ->storeFiles(false)
+                    ->hint(fn (?Track $record): ?string => $record !== null && (blank($record->sketch_disk) || blank($record->sketch_path))
+                        ? 'Esta vía no tiene un croquis registrado.' : null)
+                    ->helperText('JPEG, PNG o WebP; máximo '.config('maintenance.sketch.max_upload_kilobytes').' KB. Se conserva el archivo original sin compresión ni redimensionamiento.'),
                 Toggle::make('active')
                     ->label('Activo')
                     ->default(true)

@@ -831,9 +831,142 @@ catálogo/Relation Manager y migración, modelo de datos, decisiones y este esta
 No se modifica el modelo funcional ni se inicia MV-018.
 Mensaje de commit propuesto: `fix: validar codigos de tramo unicos por via`.
 
-## MV-018 — croquis y almacenamiento externo — pendiente
+## MV-018 — croquis técnicos privados en GCS — 2026-11-17
 
-La empresa todavía no ha proporcionado ni autorizado el método de facturación requerido para Google Cloud Storage. Por ello quedan pendientes la carga, consulta y reemplazo de croquis; se retomarán cuando se defina y autorice el almacenamiento. No se añadieron credenciales, dependencias, configuración de nube ni datos de demostración. Este pendiente no impide validar los catálogos del Core ferroviario.
+La autorización posterior del responsable confirmó Google Cloud Storage y
+`MAINTENANCE_IMAGE_DISK`; el bloqueo histórico de facturación queda reemplazado
+por la decisión de MV-018 en `decisiones-tecnicas.md`. Se implementó carga y
+reemplazo desde la edición de Vías, con JPEG/PNG/WebP, máximo configurable de
+10 MB y control de MIME real, extensión, archivo vacío, integridad, dimensiones
+y píxeles. El archivo se preserva exactamente como se recibe, sin compresión,
+conversión ni redimensionamiento.
+
+La ruta del objeto es privada y generada por servidor bajo
+`mantenimiento-vias/croquis/vias/{track_id}/`; la referencia se guarda en los
+campos existentes `sketch_disk` y `sketch_path`. La nueva referencia se confirma
+en transacción; si esa confirmación falla se intenta limpiar exclusivamente el
+objeto nuevo sin referencia. Los croquis previos no se eliminan todavía. La
+consulta se realiza por una ruta autenticada que vuelve a aplicar
+`TrackPolicy::view` y transmite el contenido en stream; no hay URL pública ni
+firmada persistida.
+
+Evidencia automatizada: `tests/Feature/TrackSketchTest.php` usa SQLite en memoria
+y `Storage::fake('gcs')` para validar conservación binaria PNG/WebP, ruta única,
+rechazos y preservación de la referencia previa, lectura privada por rol y flujo
+Filament de edición. No se ejecutaron cargas reales a GCS, migraciones ni cambios
+en MariaDB operativa. Pendiente: comprobación manual en navegador autenticado y
+prueba controlada contra el bucket autorizado, incluida la disponibilidad real de
+`temporaryUrl()` si se quisiera adoptar en el futuro.
+
+### Corrección MV-018-A — persistencia y creación — 2026-11-17
+
+La revisión del flujo Filament identificó que `FileUpload::storeFiles(false)`
+entrega un `TemporaryUploadedFile` local al hook de la página y no guarda por sí
+mismo en GCS. El formulario original ocultaba ese campo al crear una Vía, por lo
+que `CreateTrack` no tenía ningún hook para adjuntarlo. En edición, el resultado
+de `TrackSketchStorage::replace()` no se comprobaba como referencia recién
+persistida ni se reasignaba al registro de la página; una carga física no era una
+confirmación suficiente del flujo completo.
+
+`TrackSketchStorage` ahora valida antes de crear o editar y, después de la
+transacción corta de referencia, recarga y compara `sketch_disk`/`sketch_path`.
+Solo devuelve éxito cuando ambas columnas coinciden con el nuevo objeto. Ante un
+fallo de esa persistencia, elimina exclusivamente el objeto recién subido si no
+quedó referenciado. `CreateTrack` recibe el temporal, crea primero la Vía para
+obtener el ID y después adjunta el croquis; si la carga o la referencia falla,
+compensa eliminando únicamente la Vía recién creada sin croquis ni tramos. No se
+mantiene una transacción MariaDB durante la transferencia remota y no se eliminan
+croquis anteriores.
+
+La prueba de integración `TrackSketchTest` cubre ahora alta sin croquis, alta con
+referencia y consulta privada, alta fallida por disco y por persistencia de
+referencia, primera carga, reemplazo y preservación del objeto previo. La
+validación manual contra GCS y el navegador sigue pendiente; MV-018 no se declara
+cerrada hasta contar con esa evidencia.
+
+### MV-018-B — defectos reproducidos y corrección pendiente de validación real
+
+Fecha: 2026-11-17. Estado: listo para pruebas controladas; MV-018 no está cerrado.
+La explicación de MV-018-A sobre reasignar el modelo fue insuficiente: no
+demostraba la causa de las columnas NULL. Esta revisión sí reprodujo dos defectos
+antes de corregirlos, sin escribir en GCS ni MariaDB operativa.
+
+| Hipótesis | Comprobación y resultado |
+|---|---|
+| Falta una ruta | `route:list` confirma creación/edición, consulta privada y endpoints Livewire de actualización, carga y previsualización. No se atribuye el 404 manual a una ruta ausente. |
+| El proveedor cierra el stream antes de persistir | El SDK instalado usa `Utils::streamFor()` en `AbstractUploader`; el destructor de `GuzzleHttp\\Psr7\\Stream` cierra el recurso. La prueba usa el `MultipartUploader` real con transporte HTTP simulado y confirma ese cierre. El `fclose()` incondicional anterior interrumpía el servicio antes de guardar las columnas; el disco falso local no reproduce ese comportamiento por sí solo. |
+| La compensación provoca un 404 posterior | Una prueba de creación fallida seguida por otra petición del mismo componente devolvió HTTP 404: el snapshot conservaba el Track eliminado. Ahora se limpian `$record` y el modelo del formulario después de compensar; el reintento crea una sola vía. |
+| FileUpload sube dos veces o pierde el temporal | `storeFiles(false)` evita el guardado definitivo automático; no existe callback personalizado ni `dehydrated(false)`. Las pruebas usan `set('data.sketch_upload', [$file])`, que atraviesa la carga temporal de Livewire, verifican cero objetos definitivos antes de guardar y uno por carga confirmada. |
+| Un observer, fillable o conexión diferente borra las columnas | Track admite ambos campos, no tiene mutadores de croquis ni observers registrados; su evento de actualización valida cambio de Planta. La lectura operativa confirma `kp_mantenimiento_vias`, tres vías y cero referencias. Esto no demuestra la configuración de una sesión web concreta; falta contrastarla con la petición manual. |
+
+Correcciones en `TrackSketchStorage`: cierre condicionado a `is_resource`,
+compensación también ante escritura parcial del proveedor, comprobación del
+retorno de `save()`, recarga/verificación bajo el mismo lock y conservación de
+todos los objetos anteriormente referenciados. Comprobar la referencia dentro
+del bloqueo evita confundir un reemplazo concurrente posterior con un fallo del
+guardado propio. No hay transferencia remota dentro de la transacción de las
+páginas; estas deshabilitan explícitamente la transacción exterior Filament.
+
+`CreateTrack` redirige explícitamente a edición. Si no puede compensar porque
+existen referencias, informa que la vía quedó registrada y dirige a su edición;
+no confirma éxito completo ni intenta otra alta. La compensación solo admite el
+modelo recién creado y sin croquis/tramos; las restricciones FK siguen vigentes.
+Los errores de archivo usan `data.sketch_upload`, visible junto al campo.
+
+`config/livewire.php` fija los temporales en el disco local, independientemente
+del disco global; FileUpload también usa local y mantiene `storeFiles(false)`.
+Livewire conserva su limpieza automática de temporales locales; los fallidos
+siguen disponibles para reintento mientras no expiren. No se modifica el disco
+global ni se introducen consultas GCS al renderizar listados.
+
+La edición muestra **Ver croquis** en nueva pestaña con `tracks.sketch.show`,
+solo con ambas referencias y autorización `view`. Sin referencia muestra
+**Esta vía no tiene un croquis registrado.** El controlador conserva streaming
+del original y autorización; un fallo del proveedor devuelve 503 con mensaje en
+español, en lugar de ocultarlo como 404. Se mantiene 404 para ausencia de referencia.
+
+Diagnóstico: logs `track_sketch.failed` distinguen `storage` de `reference`, con
+ID, clase de excepción, conexión y huella del nombre de BD. Los eventos
+`cleanup_failed`, `compensation_failed`, `page_failed` y `read_failed` identifican
+las demás etapas. No se registran mensajes arbitrarios del proveedor, tokens,
+cookies, credenciales, imágenes ni URLs firmadas. Si falla la limpieza por red o
+BD, queda advertencia; no se garantiza atomicidad distribuida ante caída del
+proceso ni se añade un recolector de objetos históricos.
+
+Pruebas adicionales: cierre de stream del SDK, hidratación/reintento posterior a
+compensación, creación→redirección→consulta→reemplazo, referencias persistidas,
+acción visible tras recarga, ausencia de duplicación al guardar otra vez, fallo
+parcial del proveedor, veto de persistencia, validación antes de insertar,
+revocación de permiso y respuesta 503 de consulta. SQLite en memoria con guard
+de conexión efectiva y almacenamiento falso; SDK con HTTP sustituido, sin red.
+
+Validación manual pendiente:
+
+1. En una sesión Administrador/Jefe, abrir Crear Vía, seleccionar PNG/JPEG/WebP
+   y guardar. «Subida completa» solo confirma el temporal. Confirmar redirección
+   a edición, ambas columnas en BD y un único objeto definitivo con el ID creado.
+2. Abrir **Ver croquis**, ampliar el original, recargar edición y reemplazar.
+   Confirmar nueva referencia y conservación del objeto anterior.
+3. Para cualquier 404, DevTools → Network → Preserve log: guardar método, ruta,
+   estado, iniciador y etapa del fallo. Distinguir `update`, `upload-file`,
+   `preview-file`, redirección de edición y `vias/{id}/croquis`; no compartir
+   cookies, tokens, payload completo ni HAR sin depurar.
+4. La petición HTTP exacta del fallo manual inicial aún no se capturó. El 404
+   reproducido ocurre al rehidratar tras una compensación, y no prueba por sí
+   solo qué petición produjo la ventana superpuesta observada.
+
+El archivo accidental `elect('id', 'name', 'sketch_disk', 'sketch_path')` no figura
+en el estado Git inspeccionado. Se conservaron los cambios anteriores; no hubo
+commit, push, migración operativa ni operación sobre objetos reales de GCS.
+
+Resultados de esta revisión: `php artisan test --filter=TrackSketch`: **18
+pruebas, 136 aserciones, sin fallos**. `php artisan test`: **370 pruebas, 362
+aprobadas, 8 omitidas, 1,993 aserciones**. Las pruebas optativas MariaDB siguen
+sin opt-in; no se ejecutaron contra la base operativa. `pint --dirty` y
+`pint --test --dirty`, sintaxis de los archivos principales y `git diff --check`
+correctos. `vendor/bin/pint --test` global señala formato preexistente en
+`bootstrap/providers.php` (imports); el archivo está sin cambios y fuera del
+alcance, por lo que no se corrige en MV-018-B. No se limpiaron cachés.
 
 ## MV-019 — validación de integridad y seguridad — 2026-11-04
 
@@ -864,7 +997,7 @@ No se agregaron pruebas: las existentes ya cubren los casos de MV-019, incluida 
 
 ## MV-020 — demostración funcional y documentación — 2026-11-04
 
-Los módulos disponibles para Dirección son Clientes, Plantas, Vías, Cambios de vía y Tramos, tanto desde la Vía como desde el catálogo independiente. La demostración excluye expresamente croquis y almacenamiento en la nube mientras MV-018 siga pendiente. Usar datos efímeros de SQLite `:memory:` o un entorno de demostración aislado autorizado; no ejecutar seeders ni insertar datos de demostración en MariaDB de desarrollo.
+Los módulos disponibles para Dirección son Clientes, Plantas, Vías, Cambios de vía y Tramos, tanto desde la Vía como desde el catálogo independiente. El flujo de croquis privado de MV-018 requiere una sesión autorizada y un bucket GCS controlado; su comprobación visual/manual sigue pendiente. Usar datos efímeros de SQLite `:memory:` o un entorno de demostración aislado autorizado; no ejecutar seeders ni insertar datos de demostración en MariaDB de desarrollo.
 
 ### Guion propuesto para Dirección
 
