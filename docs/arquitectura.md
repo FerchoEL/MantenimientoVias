@@ -79,3 +79,32 @@ Las Policies usan permisos separados por catálogo y verifican rol, permiso y es
 `MaintenanceActivityConcept` mantiene la jerarquía existente y agrega una relación opcional `unit()` hacia `MaintenanceUnit`. El Resource carga categoría y unidad anticipadamente, muestra código, unidad y símbolo, y busca por código. El selector limita nuevas opciones a unidades activas, conserva la opción histórica inactiva durante edición y el modelo repite esa validación en servidor. La Policy y los permisos de MV-032 no cambian.
 
 Pruebas funcionales: `MaintenancePeriodLifecycleTest` sobre SQLite en memoria, con el guard original intacto. Concurrencia: `MaintenancePeriodConcurrencyTest` sobre instancia MariaDB desechable, conexiones en procesos PHP separados y comprobación de esperas reales InnoDB; `MariaDbTestCase` valida socket/directorio/base/servidor sin red antes de migrar. No ejecuta pruebas sobre la conexión operativa; sin opt-in explícito, esos casos se omiten con motivo visible.
+
+## MV-034 — planificación por Servicio — 2026-11-17
+
+`MaintenanceService → MaintenanceWorkProgramItem` representa el programa general
+sin encabezado adicional. `App\MaintenanceWorkProgram::save(actor, serviceId,
+data, itemId?)` es la operación de escritura para Filament y futuros consumidores:
+bloquea el Servicio, resuelve la partida dentro de ese propietario, comprueba
+permisos con el usuario persistido, valida y guarda en una transacción. También
+adquiere locks compartidos de Planta/Cliente. No modifica Periodos ni crea
+actividades, movimientos, evidencias o reportes.
+
+`WorkProgramItemsRelationManager` se registra en el Resource existente de Servicios,
+en consulta y edición. Autoriza al propietario al montar y en posteriores
+peticiones Livewire; las acciones vuelven a autorizar en servidor. No añade un
+catálogo global ni rutas independientes. El orden se cambia mediante el campo
+Orden de la partida, sin una vía de actualización masiva que omita validaciones.
+
+La Policy exige `maintenance.program.view` y acceso a Servicio para consultar;
+para escribir, además `maintenance.program.manage`, rol Administrador/Jefe y
+Servicio Planeado o Activo y Cliente activo (excepción exclusiva de planificación
+aprobada el 17-11-2026). El Supervisor solo consulta Servicios con
+asignación vigente, incluso si recibe por error el permiso manage. Los nuevos
+permisos se declaran en el seeder; no se han aplicado a la BD operativa.
+
+El modelo valida cantidades, pertenencia de subopciones, unidades y ubicación,
+y conserva etiquetas seleccionadas frente a renombres del catálogo. No se crea
+versionado, aprobación ni ejecución anticipada. Las garantías de concurrencia
+específicas de MariaDB requieren comprobación aislada; los tests SQLite no prueban
+los locks InnoDB ni convierten la validación de aplicación en una restricción SQL.

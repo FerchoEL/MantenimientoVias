@@ -44,6 +44,7 @@ class MaintenanceServicesTable
         ])->recordActions(array_merge(
             [Action::make('view')->label('Consultar Servicio')
                 ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])),
+                MaintenanceServiceResource::workProgramAction(),
                 EditAction::make()->label('Editar Servicio')],
             MaintenanceServiceResource::statusActions(),
         ))

@@ -16,7 +16,10 @@ class EditMaintenanceService extends EditRecord
     /** @return array<int, Action> */
     protected function getHeaderActions(): array
     {
-        return MaintenanceServiceResource::statusActions();
+        return [
+            MaintenanceServiceResource::workProgramAction(),
+            ...MaintenanceServiceResource::statusActions(),
+        ];
     }
 
     protected function mutateFormDataBeforeSave(array $data): array

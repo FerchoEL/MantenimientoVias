@@ -1692,3 +1692,191 @@ Pruebas específicas de la interfaz y regresiones del catálogo: **29 pruebas, 1
 La revisión confirmó que las cuatro páginas `ListRecords` ya declaraban `CreateAction::make()` y que las rutas index/create/edit están registradas. No hubo corrección de Policy, permiso ni Resource: la visibilidad del botón depende de `create` en la Policy respectiva, que exige tanto el rol Administrador/Jefe de supervisores como el permiso específico del catálogo. La lectura de la matriz de roles en MariaDB confirmó que los dos roles tienen los ocho permisos de alta/edición correspondientes; solo existe una cuenta asignada a Administrador y las categorías operativas están vacías.
 
 Se amplió `MaintenanceActivityCatalogInterfaceTest` para demostrar en SQLite aislada que Administrador y Jefe ven la acción Crear, cargan las páginas de alta/edición y guardan/actualizan los cuatro catálogos; Supervisor no ve la acción y recibe 403 en páginas de alta/edición. La prueba de formularios también verifica código textual `01.010`, unidad predeterminada, subopción vinculada y notificaciones de creación. El servidor local no tenía un proceso escuchando en `127.0.0.1:8000` durante la auditoría, por lo que no fue posible reproducir ni declarar validada la sesión y visualización manual reportada. Requiere comprobación posterior en un navegador con la cuenta Administrador activa; no se modificaron datos reales, migraciones, permisos ni Policies.
+
+## MV-034 — programa de trabajo por Servicio — 2026-11-17
+
+**Estado: base implementada y verificada mediante pruebas automatizadas; pendiente
+la validación manual en Filament/MariaDB.**
+No se declara MV-034 completamente terminada por el resultado de tests.
+
+### Diagnóstico y alcance
+
+Inicio en HEAD `c42d97b` (MV-018); único archivo pendiente previo:
+`config/livewire.php`, conservado sin cambios. PHP 8.3.30, Composer 2.10.3,
+Laravel 13.38.0, Filament 5.10.3, Spatie Permission 8.3.2 y Boost 2.10.3
+verificados. Se inspeccionaron modelos Core/Servicios/Periodos/catálogos, sus
+Policies, factories, Resources y pruebas; esquema MariaDB por Boost solo en
+lectura: no había tablas con nombre `program`.
+
+Contrastados PLANS, dominio y secciones pertinentes de arquitectura, modelo,
+reglas, decisiones, plan y estado; v1.1 y PDF de reglas para programa/ejecución,
+ubicaciones, auditoría y estados. RC-005 proponía programa por Periodo; la solicitud
+actual autoriza expresamente la base general por Servicio y posponer distribución.
+No se encontró el XLSX de formatos oficiales mencionado en MV-032-A.
+
+Se reutilizan Servicios, catálogos globales y autorización MV-027. Se eligieron
+partidas directas al Servicio sin encabezado vacío ni Resource global adicional.
+Hay dos permisos nuevos: `maintenance.program.view/manage`; el seeder los asigna
+según matriz. No se ejecutó ese seeder sobre datos reales.
+
+### Comportamiento y uso
+
+1. En Servicios, abrir la consulta o edición de un Servicio autorizado.
+2. En **Programa de trabajo**, usar **Añadir partida** si la Policy permite gestión.
+3. Elegir concepto; se sugiere su unidad predeterminada activa y se filtran las
+   subopciones. La unidad es obligatoria y seleccionable, sin conversiones.
+4. Capturar cantidad positiva (dos decimales), una ubicación opcional de la Planta,
+   orden y observaciones. Sin ubicación se muestra **Por definir**.
+5. Guardar; usar **Editar partida** para correcciones permitidas y cambiar Orden.
+   La tabla busca código/concepto y permite invertir orden desde su columna.
+
+Cada Servicio conserva partidas independientes, incluso reutilizando conceptos.
+Se valida cantidad, unidad, pertenencia de subopción y Planta de infraestructura;
+no se aceptan nuevas referencias inactivas. Se conservan referencias previas y
+etiquetas de concepto/subopción/unidad frente a renombres. Servicio y creador no
+pueden reasignarse; ID de partida se resuelve dentro del Servicio en servidor.
+La aplicación no ofrece eliminación física ni ejecuta movimientos/actividades.
+
+| Rol | Consulta | Creación/edición |
+|---|---|---|
+| Administrador | Servicios autorizados + program.view | program.manage y precondiciones de Servicio/Cliente |
+| Jefe de supervisores | Igual | Igual |
+| Supervisor | Solo asignaciones vigentes + program.view | Denegada, incluso si recibe manage |
+
+Aclaración aprobada por el responsable el 17-11-2026: **crear y editar programa
+en Servicios Planeados y Activos, siempre con Cliente activo**. Terminados,
+Cancelados y Cliente inactivo solo admiten consulta autorizada. La excepción es
+exclusiva de planificación: no cambia `acceptsNewOperations()` ni MV-030.
+
+### Archivos de MV-034
+
+Nuevos:
+
+- `database/migrations/2026_11_17_232509_create_maintenance_work_program_items_table.php`.
+- `database/factories/MaintenanceWorkProgramItemFactory.php`.
+- `app/Models/MaintenanceWorkProgramItem.php`.
+- `app/MaintenanceWorkProgram.php`.
+- `app/Policies/MaintenanceWorkProgramItemPolicy.php`.
+- `app/Filament/Resources/MaintenanceServices/RelationManagers/WorkProgramItemsRelationManager.php`.
+- `tests/Feature/MaintenanceWorkProgramTest.php`.
+
+Modificados:
+
+- `app/Models/MaintenanceService.php` (relación).
+- `app/Filament/Resources/MaintenanceServices/MaintenanceServiceResource.php` (registro del manager).
+- `database/seeders/RolePermissionSeeder.php` (dos permisos, sin alterar captura del Supervisor).
+- `tests/Feature/CatalogAuthorizationAndResourcesTest.php` y
+  `tests/Feature/TrackCatalogAuthorizationAndResourcesTest.php` (conteos actualizados:
+  47 permisos, 47 Administrador/Jefe, 20 Supervisor).
+- `docs/modelo-datos.md`, `docs/arquitectura.md`, `docs/decisiones-tecnicas.md` y este archivo.
+
+### Validación y límites
+
+Tests SQLite en memoria mediante `DatabaseTestCase`: comprueba configuración,
+PDO efectivo, base sin archivo y FKs activas **antes** de refrescar esquema.
+Cobertura: roles, asignaciones revocadas, permisos revocados con modal abierto,
+IDs manipulados, cantidades, ubicaciones, referencias inactivas, etiquetas,
+independencia, periodicidades, ausencia de escrituras a otros módulos, formularios,
+notificaciones, búsqueda, ordenación y escape HTML.
+
+- MV-034 antes de la aclaración Planeado: **33 pruebas aprobadas, 165 aserciones**.
+- Tras la aprobación Planeado/Activo: bloque de programa y ciclo de Periodos
+  **86 pruebas aprobadas, 400 aserciones**; incluye creación/edición Filament por
+  ambos roles en ambos estados y bloqueo con Cliente inactivo. También verifica
+  que planificar no habilita otras operaciones del Servicio Planeado.
+- Bloque previo con regresión de catálogos/permisos: **56 pruebas, 393 aserciones**,
+  antes de añadir el caso final de ordenación/búsqueda.
+- Suite completa final (`php artisan test`): **403 casos, 395 aprobados,
+  8 omitidos, 2.158 aserciones**, sin fallos (74,498 segundos).
+- `vendor/bin/pint --dirty --format agent` y `vendor/bin/pint --test --dirty`: correctos.
+- `vendor/bin/pint --test` global: falla solo por formato preexistente en
+  `bootstrap/providers.php` (`fully_qualified_strict_types`, `single_line_after_imports`),
+  archivo ajeno al alcance y sin cambios.
+- Sintaxis PHP de nuevos/modificados y `git diff --check`: correctos.
+
+### Aplicación posterior y comprobación manual
+
+No se ejecutaron migraciones ni seeders sobre MariaDB operativa, pruebas
+operativas, cambios en GCS, commits ni push. La nueva tabla y permisos deben
+aplicarse con autorización antes de usar la interfaz real. Tras revisar conexión,
+respaldo y migraciones pendientes, el comando específico propuesto (no ejecutado) es:
+
+```bash
+php artisan migrate --path=database/migrations/2026_11_17_232509_create_maintenance_work_program_items_table.php
+```
+
+La actualización de permisos también requiere autorización: revisar
+`RolePermissionSeeder` antes de ejecutarlo porque `syncPermissions` sincroniza
+la matriz completa, no solo añade los dos nuevos permisos. Su ejecución aislada
+sí quedó cubierta por pruebas.
+
+Pendiente verificar visualmente con Administrador/Jefe/Supervisor en navegador:
+entrada desde Servicios, modal de alta y edición, selectores, mensajes, orden,
+consulta tras recarga y rechazo de acceso ajeno. SQLite no acredita locks InnoDB,
+concurrencia ni restricciones específicas MariaDB; las 8 pruebas opt-in de MV-030
+se omiten sin instancia aislada. No se solicitó ni ejecutó una instancia adicional.
+
+Pendientes funcionales: distribución temporal/periodos,
+matriz de ubicación y trabajo general de Planta, congelación/versionado y vínculo
+futuro de múltiples ejecuciones por partida. No se anticipa aprobación ni captura.
+
+Commit sugerido, **no ejecutado**:
+`feat(services): implement work programs per service (MV-034)`.
+
+## MV-035 — captura de actividades programadas — 2026-11-19
+
+**Estado: interfaz corregida y verificada automáticamente; pendiente de
+comprobación visual y de una captura real autorizada en MariaDB.** No se declara
+terminada mientras falte esa evidencia.
+
+### Diagnóstico y corrección
+
+`WorkProgramItemsRelationManager` ya estaba registrado en
+`MaintenanceServiceResource` y se renderiza en las páginas de consulta y edición
+del Servicio. No era un Resource independiente ni una entrada de navegación. La
+causa de que no se localizara la captura fue de descubribilidad: el RelationManager
+no tenía una clave de relación ni una acción visible desde el listado o el
+encabezado del Servicio.
+
+Se conservó el RelationManager, formulario, servicio transaccional, modelo, Policy,
+catálogos y tabla de MV-034. Se registró la relación con la clave `programa` y se
+agregó la acción **Programa de trabajo** en el listado, consulta y edición de cada
+Servicio. La acción abre la consulta del Servicio con `?relation=programa`; su
+visibilidad comprueba `maintenance.program.view` sin ejecutar una Policy por cada
+fila. La ruta y el RelationManager vuelven a comprobar la Policy y el alcance por
+Servicio, por lo que un ID directo ajeno sigue denegado.
+
+Acceso manual: en **Servicios de mantenimiento**, usar **Programa de trabajo** en
+la fila del Servicio, o abrir **Consultar Servicio** y pulsar la acción homónima
+del encabezado. En la pantalla aparece el listado y, para Administrador/Jefe con
+Servicio Planeado o Activo y Cliente activo, **Añadir partida**. El formulario
+reutiliza concepto, subopción compatible, unidad, cantidad, ubicación de la Planta,
+orden y observaciones; guarda mediante `MaintenanceWorkProgram` y puede editar la
+partida. Supervisor autorizado solo consulta.
+
+### Evidencia y límites
+
+Con Boost en modo solo lectura se verificó MariaDB: existe
+`maintenance_work_program_items` con FKs, campos históricos y el índice por
+Servicio/orden; los permisos se asignaron a Administrador y Jefe (consulta y
+gestión) y a Supervisor (solo consulta). Al momento de la revisión había cero
+partidas y siete conceptos activos. No se crearon usuarios, Servicios ni partidas
+reales, ni se ejecutaron migraciones, seeders, commits o push.
+
+Las pruebas aisladas SQLite cubren enlace desde lista/consulta/edición, acceso
+directo, Administrador/Jefe en Servicios Activos y Planeados, consulta limitada del
+Supervisor, creación, edición, persistencia, filtros de catálogo y ubicación,
+independencia entre Servicios, estados terminales/Cliente inactivo y ausencia de
+actividades ejecutadas o inventario. Resultados:
+
+- `MaintenanceWorkProgramTest`: **41 pruebas, 293 aserciones**, aprobadas.
+- Bloque de programa y autorización de Servicios: **69 pruebas, 440 aserciones**,
+  aprobado.
+- Suite completa: **411 casos, 403 aprobados, 8 omitidos, 2,286 aserciones**,
+  sin fallos.
+- `vendor/bin/pint --dirty --format agent` y `git diff --check`: correctos.
+
+Resta abrir la interfaz en un navegador con una cuenta Administrador/Jefe, usar un
+Servicio real adecuado y confirmar una alta y recarga en MariaDB. Esa operación no
+se ejecutó para no modificar datos operativos durante la auditoría; hasta entonces
+no hay validación visual ni captura real que permita cerrar MV-035.

@@ -6,6 +6,7 @@ use App\Filament\Resources\MaintenanceServices\Pages\CreateMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Resources\MaintenanceServices\Schemas\MaintenanceServiceForm;
 use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
 use App\MaintenanceServiceStatus;
@@ -105,6 +106,20 @@ class MaintenanceServiceResource extends Resource
         ];
     }
 
+    public static function getWorkProgramUrl(MaintenanceService $record): string
+    {
+        return static::getUrl('view', ['record' => $record, 'relation' => 'programa']);
+    }
+
+    public static function workProgramAction(): Action
+    {
+        return Action::make('workProgram')
+            ->label('Programa de trabajo')
+            ->icon(Heroicon::OutlinedClipboardDocumentList)
+            ->visible(fn (): bool => auth()->user()?->can('maintenance.program.view') ?? false)
+            ->url(fn (MaintenanceService $record): string => static::getWorkProgramUrl($record));
+    }
+
     private static function transition(MaintenanceService $record, MaintenanceServiceStatus $target): void
     {
         try {
@@ -123,7 +138,7 @@ class MaintenanceServiceResource extends Resource
     public static function getRelations(): array
     {
         return [
-            //
+            'programa' => WorkProgramItemsRelationManager::class,
         ];
     }
 

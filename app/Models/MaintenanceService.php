@@ -87,6 +87,11 @@ class MaintenanceService extends Model
         return $this->hasMany(MaintenancePeriod::class);
     }
 
+    public function workProgramItems(): HasMany
+    {
+        return $this->hasMany(MaintenanceWorkProgramItem::class);
+    }
+
     #[Scope]
     protected function visibleTo(Builder $query, ?User $user): Builder
     {

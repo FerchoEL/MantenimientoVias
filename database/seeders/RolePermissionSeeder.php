@@ -17,6 +17,8 @@ class RolePermissionSeeder extends Seeder
             'maintenance.core.view',
             'maintenance.service.view',
             'maintenance.service.manage',
+            'maintenance.program.view',
+            'maintenance.program.manage',
             'maintenance.period.view',
             'maintenance.period.manage',
             'maintenance.activity.view',
@@ -74,6 +76,7 @@ class RolePermissionSeeder extends Seeder
         $jefe->syncPermissions($permissions);
 
         $supervisor->syncPermissions([
+            'maintenance.program.view',
             'maintenance.core.view',
             'maintenance.service.view',
             'maintenance.period.view',

@@ -695,3 +695,47 @@ Responsable funcional: usuario responsable del proyecto. MV-032-A corrige el lí
 El código se normaliza recortando sus extremos, conserva formato y ceros significativos, y no se autogenera. No se creó `UNIQUE(code)`: no se encontró `Formatos para Servicios - 2026.xlsx` en las fuentes del repositorio y los documentos consultados no establecen el ámbito de unicidad. La decisión queda pendiente de confirmar contra el catálogo oficial.
 
 La unidad predeterminada se selecciona exclusivamente desde el catálogo de unidades. Se permite ausencia de unidad para compatibilidad histórica. Una nueva asignación debe usar una unidad activa; una relación previa permanece válida al desactivarse la unidad y puede consultarse o corregirse por los roles administradores. Esta corrección no agrega permisos, inventario, planificación, actividades ejecutadas ni snapshots; el futuro módulo de captura deberá conservar los valores históricos que aplique.
+
+## MV-034 — base del programa por Servicio — 2026-11-17
+
+Responsable funcional: usuario responsable del proyecto. Implementación y decisiones
+técnicas: Codex. Referencia: solicitud adjunta «MV-034 — Implementar programa de
+trabajo por servicio», §§4–10 y 12–16. Contrastados v1.1 RF-012 y tablas de
+programa/ejecución, RN-004/006/007 y RC-004/005/007/031/032 del PDF de reglas.
+
+La solicitud actual da precedencia al programa general del Servicio frente a
+RC-005 (programa por Periodo). Autoriza expresamente posponer distribución temporal
+si no está definida. La propuesta inicial permanece como antecedente, no como una
+segunda estructura implementada. No se encontró `Formatos para Servicios - 2026.xlsx`;
+no se presume validación contra ese catálogo/formato oficial.
+
+Decisiones técnicas dentro del alcance delegado:
+
+- Partidas directas al Servicio; no encabezado sin atributos propios aprobados.
+- Cantidad positiva DECIMAL(12,2), sin conversiones; unidad requerida seleccionable,
+  sugerida por la predeterminada activa del concepto. No existe una matriz aprobada
+  de unidades permitidas por concepto y no se inventa.
+- Ubicación opcional única: vía, tramo o cambio de la Planta; sin selección significa
+  por definir. No se autoriza aquí ejecución sin ubicación ni se resuelve RN-004
+  mediante una matriz de tipos inventada.
+- Nuevas referencias activas; referencias inactivas sin cambios permanecen válidas.
+  Subopción siempre perteneciente al concepto. Etiquetas mínimas copiadas al elegir
+  referencias para preservar lo programado frente a renombres; no se copia todo
+  el catálogo ni se incorpora un subsistema de versiones.
+- No eliminación física de partidas desde aplicación. No estados de programa,
+  aprobación ni cancelación inventados; el ciclo conceptual RC-031 queda pendiente
+  de concretar junto a distribución y uso por actividades ejecutadas.
+- Permisos `maintenance.program.view/manage`: consulta para los tres roles;
+  gestión solo Administrador y Jefe, con autorización del Servicio. No cambia
+  `maintenance.activity.create/update` del Supervisor.
+
+**Excepción funcional aprobada:** el 17-11-2026 el responsable respondió «Sí,
+Planeados y Activos». Crear y editar partidas se permite en ambos estados con
+Cliente activo. Terminados/Cancelados y Cliente inactivo siguen siendo de consulta
+para usuarios autorizados. La excepción reside exclusivamente en la Policy del
+programa; `acceptsNewOperations()` y las reglas de apertura de Periodos no cambian.
+
+Pendientes: asignación temporal y último corte parcial (sin
+alterar MV-030); matriz concepto/ubicación; trabajo general de Planta; congelación,
+revisiones y vínculo uno-a-muchos con ejecución. La base no garantiza por sí sola
+histórico de futuras actividades: ese módulo deberá conservarlo al implementarse.

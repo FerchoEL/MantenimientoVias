@@ -591,3 +591,46 @@ Modelo: `App\Models\MaintenanceActivityCategory`; factory solo para pruebas. La 
 | `maintenance_units` | `name` VARCHAR(100), `symbol` VARCHAR(20), `description`, `active`, `sort_order` | UNIQUE(name), UNIQUE(symbol) |
 
 Los tres modelos tienen timestamps, cast booleano/entero y callback de validación. La consulta operativa usa scopes `activeOrdered`; Concept y Suboption requieren además categoría/concepto y categoría activos. MV-032-A añade al concepto el código oficial textual opcional y una FK opcional hacia la unidad predeterminada. El código conserva ceros significativos y no tiene UNIQUE, porque no fue posible comprobar la regla de unicidad en el formato oficial ausente. La FK usa `RESTRICT`; una unidad inactiva puede permanecer ligada a un concepto histórico, pero no acepta nuevas asignaciones. Ubicación y comportamiento de inventario siguen fuera de alcance.
+
+## MV-034 — programa general por Servicio — 2026-11-17
+
+La solicitud MV-034 sustituye para esta entrega la propuesta conceptual inicial
+`maintenance_programs/items → period_id`: se implementa
+`maintenance_work_program_items → maintenance_service_id`. No existía tabla de
+programa en el código ni en la inspección de esquema MariaDB. Se elige la alternativa
+B, partidas directas, porque el encabezado no tendría atributos propios aprobados.
+Un programa vacío es un Servicio sin partidas; no se crean filas automáticamente.
+
+- PK `id`; FKs obligatorias de Servicio, concepto y unidad; subopción opcional.
+- `quantity DECIMAL(12,2)`, mayor que cero, máximo 9.999.999.999,99; no redondear
+  entradas con más de dos decimales. Una unidad «servicio» utiliza una cantidad
+  positiva; cero no representa trabajo previsto en esta base.
+- Ubicación opcional mediante una sola FK entre `track_id`, `track_section_id`
+  y `track_switch_id`. El tramo conserva la vía a través de su relación Core,
+  sin duplicarla. Se verifica Planta y actividad del elemento/cadena para nuevas
+  selecciones. Las tres referencias nulas significan **por definir**, no una
+  clasificación aprobada de trabajo general de planta.
+- `notes` nullable (límite de aplicación 5.000 caracteres), `sort_order` entero
+  entre 0 y 2.147.483.647; orden predeterminado por orden e ID.
+- `created_by`, `updated_by` obligatorios hacia User y timestamps. Servicio y
+  creador inmutables; actor establecido por la operación de servidor.
+- Texto histórico mínimo: `concept_code` nullable(30), `concept_name`(160),
+  `suboption_name` nullable(160), `unit_name`(100), `unit_symbol`(20). Se capturan
+  al seleccionar cada referencia, se conservan al editar otros campos y solo
+  se sustituyen cuando cambia esa referencia. No son versiones del programa.
+- FKs restrictivas; índice `(maintenance_service_id, sort_order, id)`. Sin
+  cascadas, borrado físico desde la aplicación ni columnas de ejecución.
+
+Modelo `MaintenanceWorkProgramItem`: relaciones service/concept/suboption/unit,
+track/section/trackSwitch, creator/updater. `MaintenanceService::workProgramItems`
+permite reutilizar un concepto en varios Servicios sin compartir partidas.
+Validaciones estructurales en eventos del modelo; autorización y transacción en
+`MaintenanceWorkProgram::save`. SQL directo/actualizaciones masivas no ejecutan
+estas validaciones de aplicación. No hay CHECKs ni triggers adicionales.
+
+No se incorpora FK a Periodo ni fecha prevista: la distribución temporal,
+reprogramación, estados/aprobación y vínculo futuro uno-a-muchos con ejecución
+quedan pendientes. No se modifica el ciclo de MV-030. La futura captura debe
+conservar sus propios valores históricos y definir cuándo se congela o versiona
+una partida utilizada; no debe leer etiquetas o cantidades mutables como si
+fueran el histórico de ejecución.
