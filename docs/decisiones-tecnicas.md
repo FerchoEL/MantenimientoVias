@@ -746,3 +746,20 @@ Se aprueba el ciclo manual `draft → active → completed`, sin aprobación ni
 reapertura. En Activo, cambios sustanciales y cancelación exigen motivo y revisión;
 orden/notas son eventos administrativos. Esto no altera Servicios, Periodos,
 actividades, inventario ni reportes.
+## MV-037 — muestra PDF institucional preliminar — 2026-11-23
+
+Responsable funcional: usuario responsable del proyecto. Se adopta una muestra de
+Programa de trabajo en carta horizontal basada en la referencia de Registro de
+Actividades: azul marino `#10095B`, gris `#777777`, cuadrícula técnica y bordes
+oscuros. Es preliminar, sin folio oficial, y no certifica ejecución.
+
+Se instaló con autorización `barryvdh/laravel-dompdf` 3.1.2 con Dompdf 3.1.6 tras
+una simulación Composer sin conflictos. La plantilla reserva espacio para el logo:
+no existe un activo institucional separado en el repositorio y no se generó uno.
+El XLSX de formatos tampoco está disponible, por lo que la muestra no se declara
+aprobada institucionalmente.
+
+La descarga exige lectura autorizada del Servicio y `maintenance.program.view`;
+mantiene el alcance temporal del Supervisor. Solo representa snapshots, estados y
+eventos existentes. Folio, firmas, actividades ejecutadas, materiales, reporte por
+Periodo y almacenamiento oficial quedan fuera de alcance.

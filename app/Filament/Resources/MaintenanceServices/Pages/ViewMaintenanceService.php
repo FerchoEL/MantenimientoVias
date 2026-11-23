@@ -16,6 +16,8 @@ class ViewMaintenanceService extends ViewRecord
     {
         return [
             MaintenanceServiceResource::workProgramAction(),
+            MaintenanceServiceResource::workProgramSamplePdfAction(),
+            MaintenanceServiceResource::workProgramHistoryPdfAction(),
             EditAction::make(),
         ];
     }

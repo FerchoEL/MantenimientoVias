@@ -120,6 +120,26 @@ class MaintenanceServiceResource extends Resource
             ->url(fn (MaintenanceService $record): string => static::getWorkProgramUrl($record));
     }
 
+    public static function workProgramSamplePdfAction(): Action
+    {
+        return Action::make('workProgramSamplePdf')
+            ->label('Descargar programa de trabajo')
+            ->icon(Heroicon::OutlinedDocumentArrowDown)
+            ->visible(fn (MaintenanceService $record): bool => (auth()->user()?->can('maintenance.program.view') ?? false)
+                && (auth()->user()?->can('view', $record) ?? false))
+            ->url(fn (MaintenanceService $record): string => route('maintenance-services.work-program.sample-pdf', $record));
+    }
+
+    public static function workProgramHistoryPdfAction(): Action
+    {
+        return Action::make('workProgramHistoryPdf')
+            ->label('Descargar historial de modificaciones')
+            ->icon(Heroicon::OutlinedDocumentArrowDown)
+            ->visible(fn (MaintenanceService $record): bool => (auth()->user()?->can('maintenance.program.view') ?? false)
+                && (auth()->user()?->can('view', $record) ?? false))
+            ->url(fn (MaintenanceService $record): string => route('maintenance-services.work-program.history-pdf', $record));
+    }
+
     private static function transition(MaintenanceService $record, MaintenanceServiceStatus $target): void
     {
         try {

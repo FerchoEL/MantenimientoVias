@@ -1888,3 +1888,25 @@ en Filament/MariaDB.** Se añaden encabezado, revisiones, eventos inmutables y
 cancelación lógica sin modificar Servicio, MV-030, actividades, inventario o reportes.
 Borrador permite captura; activar crea revisión inicial; Activo exige motivo para
 cambios sustanciales; Completado solo consulta.
+## MV-037 — muestra temprana PDF institucional — 2026-11-23
+
+**Estado: implementación técnica y muestra visual verificadas; pendiente de revisión
+institucional del responsable.** Se agregó `barryvdh/laravel-dompdf` 3.1.2 (Dompdf
+3.1.6) tras una simulación Composer sin conflictos. La salida carta horizontal está
+en **Servicios de mantenimiento → Consultar Servicio → Descargar muestra PDF**.
+La ruta reautoriza la Policy y `maintenance.program.view`; Supervisor conserva el
+límite de asignación vigente.
+
+La muestra usa datos del Servicio/Cliente/Planta/Programa, partidas ordenadas,
+cancelaciones e historial si existe. No escribe, genera folio, registra eventos ni
+almacena archivos en GCS. El layout Blade común tiene cuadrícula, barras grises,
+tablas azul marino, pie/paginación y espacio de logotipo.
+
+`MaintenanceWorkProgramSamplePdfTest`: **6 pruebas, 40 aserciones aprobadas** en
+SQLite aislada; cubre PDF, datos, estados, autorización, acción Filament, ausencia
+de escrituras y multipágina. Se generó e inspeccionó visualmente una muestra
+temporal en carta horizontal. No se ejecutaron migraciones, seeders ni cambios sobre
+MariaDB operativa, GCS, commit o push. Pendiente: revisión responsable y logo
+autorizado.
+
+Commit sugerido, **no ejecutado**: `feat(reports): implementar muestra PDF institucional (MV-037)`.

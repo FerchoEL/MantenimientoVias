@@ -115,3 +115,14 @@ Un encabezado uno a uno por Servicio conserva `draft`, `active` y `completed` si
 modificar el ciclo del Servicio. La activación guarda el snapshot inicial; los
 cambios sustanciales activos crean eventos inmutables y revisión; orden/notas dejan
 auditoría administrativa. No se crean actividades, inventario, Periodos o reportes.
+## MV-037 — muestra documental del programa — 2026-11-23
+
+`MaintenanceWorkProgramSamplePdf` prepara Servicio, Planta, Cliente, Programa,
+partidas, ubicaciones y eventos con carga anticipada. El controlador vuelve a
+autorizar `view` sobre el Servicio y exige `maintenance.program.view`; la descarga
+no escribe estados, revisiones ni auditoría.
+
+La presentación usa un layout Blade institucional común y una vista específica de
+Programa. Separa encabezado, cuadrícula, barras de sección, tablas y pie para
+reutilización posterior. `barryvdh/laravel-dompdf` transforma la vista a PDF carta
+horizontal, sin almacenar documentos en GCS ni declarar un reporte oficial.
