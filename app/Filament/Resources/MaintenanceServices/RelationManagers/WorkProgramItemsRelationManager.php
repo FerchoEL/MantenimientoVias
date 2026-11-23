@@ -138,12 +138,13 @@ class WorkProgramItemsRelationManager extends RelationManager
             ->headerActions([
                 Action::make('viewHistory')->label('Ver historial')
                     ->visible(fn (): bool => $this->program()->exists)
-                    ->modalHeading('Historial del programa')
-                    ->modalDescription(fn (): string => $this->program()->events()->with('creator')->get()->map(function ($event): string {
-                        $revision = $event->revision === null ? 'Administrativo' : "Revisión {$event->revision}";
-
-                        return "{$revision} · {$event->operation} · {$event->creator->name} · {$event->created_at?->format('d/m/Y H:i')}\nMotivo: ".($event->reason ?: 'No aplica')."\nAnterior: ".json_encode($event->before_values, JSON_UNESCAPED_UNICODE)."\nNuevo: ".json_encode($event->after_values, JSON_UNESCAPED_UNICODE);
-                    })->join("\n\n"))
+                    ->modalHeading('Historial de modificaciones del programa')
+                    ->modalWidth('5xl')
+                    ->modalContent(fn () => view('filament.maintenance-services.work-program-history', [
+                        'service' => $this->getOwnerRecord(),
+                        'program' => $this->program(),
+                        'events' => $this->program()->events()->with(['creator', 'item'])->latest('id')->get(),
+                    ]))
                     ->modalSubmitAction(false)
                     ->modalCancelActionLabel('Cerrar'),
                 Action::make('activateProgram')->label('Activar programa')->requiresConfirmation()

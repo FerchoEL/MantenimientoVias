@@ -527,6 +527,65 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
         }
     }
 
+    public function test_history_modal_content_shows_only_readable_relevant_changes(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, array_replace($this->data(), [
+            'notes' => 'Antes',
+        ]));
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, [
+            'notes' => 'Después',
+        ], $item->id);
+
+        $program = WorkProgram::sole();
+        $event = $program->events()->where('operation', 'administrative_update')->with(['creator', 'item'])->sole();
+
+        $this->view('filament.maintenance-services.work-program-history', [
+            'service' => $service,
+            'program' => $program,
+            'events' => collect([$event]),
+        ])
+            ->assertSee($service->name)
+            ->assertSee('Actualización administrativa')
+            ->assertSee('Observaciones')
+            ->assertSee('Antes')
+            ->assertSee('Después')
+            ->assertDontSee('before_values')
+            ->assertDontSee('after_values');
+    }
+
+    public function test_history_modal_content_summarizes_activation_reprogramming_and_cancellation(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, [
+            'quantity' => '200.00',
+            'reprogramming_reason' => 'Ampliación solicitada',
+        ], $item->id);
+        app(MaintenanceWorkProgram::class)->cancel($actor, $service->id, $item->id, 'Actividad cancelada');
+
+        $program = WorkProgram::sole();
+
+        $this->view('filament.maintenance-services.work-program-history', [
+            'service' => $service,
+            'program' => $program,
+            'events' => $program->events()->with(['creator', 'item'])->latest('id')->get(),
+        ])
+            ->assertSee('Activación')
+            ->assertSee('1 partida')
+            ->assertSee('Reprogramación')
+            ->assertSee('Cantidad programada')
+            ->assertSee('Ampliación solicitada')
+            ->assertSee('Cancelación')
+            ->assertSee('Vigente')
+            ->assertSee('Cancelada')
+            ->assertSee('Actividad cancelada');
+    }
+
     public function test_equivalent_quantity_and_no_change_do_not_create_events_or_revisions(): void
     {
         $actor = $this->login();
