@@ -9,12 +9,15 @@ use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\MaintenanceServiceStatus;
 use App\MaintenanceWorkProgram;
+use App\MaintenanceWorkProgramStatus;
 use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenanceActivitySuboption;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
 use App\Models\MaintenanceUnit;
+use App\Models\MaintenanceWorkProgram as WorkProgram;
+use App\Models\MaintenanceWorkProgramEvent;
 use App\Models\MaintenanceWorkProgramItem;
 use App\Models\Track;
 use App\Models\TrackSection;
@@ -298,8 +301,10 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
             $writes = [];
             app(MaintenanceWorkProgram::class)->save($actor, $service->id, $data);
             $this->assertSame($before, $period->fresh()->getAttributes());
-            $this->assertCount(1, $writes);
-            $this->assertStringContainsString('maintenance_work_program_items', $writes[0]);
+            $this->assertCount(3, $writes);
+            $this->assertStringContainsString('maintenance_work_programs', $writes[0]);
+            $this->assertStringContainsString('maintenance_work_program_items', $writes[1]);
+            $this->assertStringContainsString('maintenance_work_program_events', $writes[2]);
         }
         $this->assertDatabaseCount('maintenance_periods', 4);
     }
@@ -436,5 +441,115 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
         $item->maintenance_service_id = $this->service()->id;
         $this->expectException(ValidationException::class);
         $item->save();
+    }
+
+    public function test_activation_creates_an_initial_immutable_revision_and_keeps_service_state(): void
+    {
+        $actor = $this->login();
+        $service = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Planned]);
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        $program = app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+
+        $this->assertSame(MaintenanceWorkProgramStatus::Active, $program->status);
+        $this->assertSame(1, $program->revision);
+        $this->assertSame($actor->id, $program->activated_by);
+        $event = MaintenanceWorkProgramEvent::query()->where('operation', 'activated')->sole();
+        $this->assertSame('activated', $event->operation);
+        $this->assertSame($item->id, $event->after_values['items'][0]['id']);
+        $this->assertSame(MaintenanceServiceStatus::Planned, $service->fresh()->status);
+    }
+
+    public function test_active_program_requires_reason_for_reprogramming_and_preserves_before_values(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+
+        try {
+            app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => '180.00'], $item->id);
+            $this->fail('Accepted reprogramming without reason');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('reprogramming_reason', $exception->errors());
+        }
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => '180.00', 'reprogramming_reason' => 'Ampliación del alcance'], $item->id);
+        $program = WorkProgram::sole();
+        $event = $program->events()->where('revision', 2)->sole();
+        $this->assertEquals(150.25, $event->before_values['quantity']);
+        $this->assertEquals(180.00, $event->after_values['quantity']);
+        $this->assertSame('Ampliación del alcance', $event->reason);
+    }
+
+    public function test_active_administrative_changes_are_audited_without_new_revision_and_completion_blocks_writes(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['notes' => 'Ajuste de redacción'], $item->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['sort_order' => 4], $item->id);
+        $this->assertSame(1, WorkProgram::sole()->revision);
+        $this->assertDatabaseCount('maintenance_work_program_events', 4);
+        $this->assertDatabaseHas('maintenance_work_program_events', ['operation' => 'administrative_update', 'revision' => null]);
+        app(MaintenanceWorkProgram::class)->complete($actor, $service->id);
+        $this->expectException(ValidationException::class);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['notes' => 'No permitido'], $item->id);
+    }
+
+    public function test_cancellation_is_logical_and_active_program_requires_reason(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        app(MaintenanceWorkProgram::class)->cancel($actor, $service->id, $item->id, 'Solicitud cancelada');
+
+        $this->assertSame('cancelled', $item->fresh()->status);
+        $this->assertSame($actor->id, $item->fresh()->cancelled_by);
+        $this->assertModelExists($item);
+        $this->assertSame(2, WorkProgram::sole()->revision);
+    }
+
+    public function test_active_program_allows_notes_through_filament_without_reason_and_requires_it_for_location_changes(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        $this->manager($service)->callAction(TestAction::make('edit')->table($item), ['notes' => 'Solo nota'])
+            ->assertHasNoFormErrors();
+        $track = Track::factory()->for($service->plant)->create();
+        try {
+            app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['track_id' => $track->id], $item->id);
+            $this->fail('Accepted location change without reason');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('reprogramming_reason', $exception->errors());
+        }
+    }
+
+    public function test_equivalent_quantity_and_no_change_do_not_create_events_or_revisions(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, array_replace($this->data(), ['quantity' => '250.00']));
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        $events = MaintenanceWorkProgramEvent::count();
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => '250'], $item->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, [], $item->id);
+
+        $this->assertSame(1, WorkProgram::sole()->revision);
+        $this->assertSame($events, MaintenanceWorkProgramEvent::count());
+    }
+
+    public function test_quantity_and_notes_change_requires_one_reason_and_one_revision(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $item = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data());
+        app(MaintenanceWorkProgram::class)->activate($actor, $service->id);
+        app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => '200', 'notes' => 'Ampliado', 'reprogramming_reason' => 'Cambio de alcance'], $item->id);
+
+        $this->assertSame(2, WorkProgram::sole()->revision);
+        $this->assertSame(2, MaintenanceWorkProgramEvent::whereNotNull('revision')->count());
     }
 }

@@ -739,3 +739,10 @@ Pendientes: asignación temporal y último corte parcial (sin
 alterar MV-030); matriz concepto/ubicación; trabajo general de Planta; congelación,
 revisiones y vínculo uno-a-muchos con ejecución. La base no garantiza por sí sola
 histórico de futuras actividades: ese módulo deberá conservarlo al implementarse.
+
+### MV-036 — decisiones adoptadas — 2026-11-23
+
+Se aprueba el ciclo manual `draft → active → completed`, sin aprobación ni
+reapertura. En Activo, cambios sustanciales y cancelación exigen motivo y revisión;
+orden/notas son eventos administrativos. Esto no altera Servicios, Periodos,
+actividades, inventario ni reportes.

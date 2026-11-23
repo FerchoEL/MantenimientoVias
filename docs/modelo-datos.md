@@ -634,3 +634,10 @@ quedan pendientes. No se modifica el ciclo de MV-030. La futura captura debe
 conservar sus propios valores históricos y definir cuándo se congela o versiona
 una partida utilizada; no debe leer etiquetas o cantidades mutables como si
 fueran el histórico de ejecución.
+
+### MV-036 — encabezado, cancelación e historial
+
+`maintenance_work_programs` tiene estado, revisión y datos de activación/cierre por
+Servicio. Las partidas añaden `planned/cancelled` y datos de cancelación;
+`maintenance_work_program_events` preserva antes/después, motivo, actor y fecha.
+La migración crea encabezados Borrador para partidas existentes sin inventar historial.

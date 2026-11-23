@@ -108,3 +108,10 @@ y conserva etiquetas seleccionadas frente a renombres del catálogo. No se crea
 versionado, aprobación ni ejecución anticipada. Las garantías de concurrencia
 específicas de MariaDB requieren comprobación aislada; los tests SQLite no prueban
 los locks InnoDB ni convierten la validación de aplicación en una restricción SQL.
+
+## MV-036 — ciclo e historial del programa — 2026-11-23
+
+Un encabezado uno a uno por Servicio conserva `draft`, `active` y `completed` sin
+modificar el ciclo del Servicio. La activación guarda el snapshot inicial; los
+cambios sustanciales activos crean eventos inmutables y revisión; orden/notas dejan
+auditoría administrativa. No se crean actividades, inventario, Periodos o reportes.

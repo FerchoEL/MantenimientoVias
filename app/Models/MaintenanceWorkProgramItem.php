@@ -14,11 +14,11 @@ class MaintenanceWorkProgramItem extends Model
 {
     use HasFactory;
 
-    protected $attributes = ['sort_order' => 0];
+    protected $attributes = ['sort_order' => 0, 'status' => 'planned'];
 
     protected function casts(): array
     {
-        return ['quantity' => 'decimal:2', 'sort_order' => 'integer'];
+        return ['quantity' => 'decimal:2', 'sort_order' => 'integer', 'cancelled_at' => 'datetime'];
     }
 
     protected static function booted(): void
@@ -37,6 +37,10 @@ class MaintenanceWorkProgramItem extends Model
                 'track_switch_id' => ['nullable', 'integer', 'exists:track_switches,id'],
                 'created_by' => ['required', 'integer', 'exists:users,id'],
                 'updated_by' => ['required', 'integer', 'exists:users,id'],
+                'status' => ['required', 'in:planned,cancelled'],
+                'cancelled_by' => ['nullable', 'integer', 'exists:users,id'],
+                'cancelled_at' => ['nullable', 'date'],
+                'cancellation_reason' => ['nullable', 'string', 'max:1000'],
             ])->validate();
             if ($item->exists && $item->isDirty(['maintenance_service_id', 'created_by'])) {
                 throw ValidationException::withMessages(['maintenance_service_id' => 'No se puede cambiar el servicio ni el creador de una partida.']);
@@ -88,6 +92,17 @@ class MaintenanceWorkProgramItem extends Model
         }
     }
 
+    public function assertReadyForActivation(): void
+    {
+        $concept = $this->concept()->with('category')->firstOrFail();
+        $unit = $this->unit()->firstOrFail();
+        $suboption = $this->suboption()->first();
+        if (! $concept->active || ! $concept->category->active || ! $unit->active || ($suboption && (! $suboption->active || $suboption->maintenance_activity_concept_id !== $concept->id))) {
+            throw ValidationException::withMessages(['program' => 'Las partidas vigentes deben conservar conceptos, subopciones y unidades activas y compatibles para activar el programa.']);
+        }
+        $this->validateLocation();
+    }
+
     public function service(): BelongsTo
     {
         return $this->belongsTo(MaintenanceService::class, 'maintenance_service_id');
@@ -131,5 +146,13 @@ class MaintenanceWorkProgramItem extends Model
     public function updater(): BelongsTo
     {
         return $this->belongsTo(User::class, 'updated_by');
+    }
+
+    /** @return array<string, mixed> */
+    public function planningSnapshot(): array
+    {
+        return collect(['id', 'maintenance_service_id', 'maintenance_activity_concept_id', 'maintenance_activity_suboption_id', 'maintenance_unit_id', 'quantity', 'track_id', 'track_section_id', 'track_switch_id', 'notes', 'sort_order', 'status', 'cancelled_by', 'cancelled_at', 'cancellation_reason', 'concept_code', 'concept_name', 'suboption_name', 'unit_name', 'unit_symbol'])
+            ->mapWithKeys(fn (string $attribute): array => [$attribute => $this->getRawOriginal($attribute) ?? $this->getAttribute($attribute)])
+            ->all();
     }
 }

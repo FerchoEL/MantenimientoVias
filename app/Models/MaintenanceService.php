@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\MaintenanceServiceStatus;
+use App\MaintenanceWorkProgramStatus;
 use App\ReportFrequency;
 use Database\Factories\MaintenanceServiceFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -12,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
@@ -90,6 +92,14 @@ class MaintenanceService extends Model
     public function workProgramItems(): HasMany
     {
         return $this->hasMany(MaintenanceWorkProgramItem::class);
+    }
+
+    public function workProgram(): HasOne
+    {
+        return $this->hasOne(MaintenanceWorkProgram::class)->withDefault([
+            'status' => MaintenanceWorkProgramStatus::Draft,
+            'revision' => 0,
+        ]);
     }
 
     #[Scope]

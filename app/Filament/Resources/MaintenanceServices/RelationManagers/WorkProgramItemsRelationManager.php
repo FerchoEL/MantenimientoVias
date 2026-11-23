@@ -5,14 +5,17 @@ namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\MaintenanceWorkProgram;
+use App\MaintenanceWorkProgramStatus;
 use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenanceActivitySuboption;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceUnit;
+use App\Models\MaintenanceWorkProgram as WorkProgram;
 use App\Models\MaintenanceWorkProgramItem;
 use App\Models\Track;
 use App\Models\TrackSection;
 use App\Models\TrackSwitch;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Actions\EditAction;
 use Filament\Forms\Components\Select;
@@ -61,26 +64,30 @@ class WorkProgramItemsRelationManager extends RelationManager
                     $unit = $concept?->unit;
                     $set('maintenance_unit_id', $unit?->active ? $unit->id : null);
                 }),
-            Select::make('maintenance_activity_suboption_id')->label('Subopción')->searchable()
+            Select::make('maintenance_activity_suboption_id')->label('Subopción')->searchable()->live()
                 ->options(fn (Get $get, ?MaintenanceWorkProgramItem $record): array => MaintenanceActivitySuboption::query()
                     ->where('maintenance_activity_concept_id', $get('maintenance_activity_concept_id'))
                     ->where(fn (Builder $query): Builder => $query->where('active', true)->orWhereKey($record?->maintenance_activity_suboption_id))
                     ->orderBy('name')->pluck('name', 'id')->all()),
-            Select::make('maintenance_unit_id')->label('Unidad de medida')->required()->searchable()
+            Select::make('maintenance_unit_id')->label('Unidad de medida')->required()->searchable()->live()
                 ->helperText('Se sugiere la unidad del concepto; no se realizan conversiones.')
                 ->options(fn (?MaintenanceWorkProgramItem $record): array => MaintenanceUnit::query()
                     ->where(fn (Builder $query): Builder => $query->where('active', true)->orWhereKey($record?->maintenance_unit_id))
                     ->orderBy('name')->get()->mapWithKeys(fn (MaintenanceUnit $unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
-            TextInput::make('quantity')->label('Cantidad programada')->numeric()->required()->minValue(0.01)->maxValue(9999999999.99)->step(0.01)->rules(['decimal:0,2']),
-            Select::make('track_id')->label('Vía prevista')->searchable()
+            TextInput::make('quantity')->label('Cantidad programada')->numeric()->required()->live(onBlur: true)->minValue(0.01)->maxValue(9999999999.99)->step(0.01)->rules(['decimal:0,2']),
+            Select::make('track_id')->label('Vía prevista')->searchable()->live()
                 ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(Track::class, $record?->track_id)),
-            Select::make('track_section_id')->label('Tramo previsto')->searchable()
+            Select::make('track_section_id')->label('Tramo previsto')->searchable()->live()
                 ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSection::class, $record?->track_section_id)),
-            Select::make('track_switch_id')->label('Cambio previsto')->searchable()
+            Select::make('track_switch_id')->label('Cambio previsto')->searchable()->live()
                 ->helperText('Seleccione solo una ubicación. Puede dejarla pendiente de definición.')
                 ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSwitch::class, $record?->track_switch_id)),
             TextInput::make('sort_order')->label('Orden')->integer()->required()->minValue(0)->maxValue(2147483647)->default(0),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
+            Textarea::make('reprogramming_reason')->label('Motivo de reprogramación')->maxLength(1000)
+                ->visible(fn (): bool => $this->program()->status === MaintenanceWorkProgramStatus::Active)
+                ->required(fn (Get $get, ?MaintenanceWorkProgramItem $record): bool => $this->requiresReprogrammingReason($record, $get))
+                ->columnSpanFull(),
         ]);
     }
 
@@ -110,7 +117,7 @@ class WorkProgramItemsRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->heading('Programa de trabajo')->modelLabel('partida')->pluralModelLabel('partidas')
+        return $table->heading(fn (): string => 'Programa de trabajo — '.$this->program()->status->getLabel().' · Revisión '.$this->program()->revision)->modelLabel('partida')->pluralModelLabel('partidas')
             ->emptyStateHeading('Este servicio todavía no tiene programa de trabajo')
             ->emptyStateDescription('Añada partidas desde este servicio cuando tenga autorización para planificar.')
             ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['track', 'section.track', 'trackSwitch']))
@@ -122,19 +129,80 @@ class WorkProgramItemsRelationManager extends RelationManager
                 TextColumn::make('suboption_name')->label('Subopción'),
                 TextColumn::make('quantity')->label('Cantidad')->numeric(decimalPlaces: 2),
                 TextColumn::make('unit_symbol')->label('Unidad'),
+                TextColumn::make('status')->label('Estado')->badge()->formatStateUsing(fn (string $state): string => $state === 'cancelled' ? 'Cancelada' : 'Vigente'),
                 TextColumn::make('location')->label('Ubicación')->state(fn (MaintenanceWorkProgramItem $record): string => $record->track?->name
                     ?? ($record->section ? $record->section->track->name.' / '.$record->section->name : null)
                     ?? $record->trackSwitch?->name ?? 'Por definir'),
                 TextColumn::make('notes')->label('Observaciones')->wrap()->toggleable(),
             ])
             ->headerActions([
+                Action::make('viewHistory')->label('Ver historial')
+                    ->visible(fn (): bool => $this->program()->exists)
+                    ->modalHeading('Historial del programa')
+                    ->modalDescription(fn (): string => $this->program()->events()->with('creator')->get()->map(function ($event): string {
+                        $revision = $event->revision === null ? 'Administrativo' : "Revisión {$event->revision}";
+
+                        return "{$revision} · {$event->operation} · {$event->creator->name} · {$event->created_at?->format('d/m/Y H:i')}\nMotivo: ".($event->reason ?: 'No aplica')."\nAnterior: ".json_encode($event->before_values, JSON_UNESCAPED_UNICODE)."\nNuevo: ".json_encode($event->after_values, JSON_UNESCAPED_UNICODE);
+                    })->join("\n\n"))
+                    ->modalSubmitAction(false)
+                    ->modalCancelActionLabel('Cerrar'),
+                Action::make('activateProgram')->label('Activar programa')->requiresConfirmation()
+                    ->visible(fn (): bool => $this->canManage() && $this->program()->status === MaintenanceWorkProgramStatus::Draft)
+                    ->action(fn (): WorkProgram => app(MaintenanceWorkProgram::class)->activate(auth()->user(), $this->getOwnerRecord()->id)),
+                Action::make('completeProgram')->label('Completar programa')->requiresConfirmation()
+                    ->visible(fn (): bool => $this->canManage() && $this->program()->status === MaintenanceWorkProgramStatus::Active)
+                    ->action(fn (): WorkProgram => app(MaintenanceWorkProgram::class)->complete(auth()->user(), $this->getOwnerRecord()->id)),
                 CreateAction::make()->label('Añadir partida')
-                    ->authorize(fn (): bool => auth()->user()?->can('create', [MaintenanceWorkProgramItem::class, $this->getOwnerRecord()]) ?? false)
+                    ->authorize(fn (): bool => $this->canManage())
                     ->using(fn (array $data): MaintenanceWorkProgramItem => app(MaintenanceWorkProgram::class)->save(auth()->user(), $this->getOwnerRecord()->id, $data)),
             ])
             ->recordActions([
                 EditAction::make()->label('Editar partida')
+                    ->authorize(fn (): bool => $this->canManage())
                     ->using(fn (MaintenanceWorkProgramItem $record, array $data): MaintenanceWorkProgramItem => app(MaintenanceWorkProgram::class)->save(auth()->user(), $this->getOwnerRecord()->id, $data, $record->id)),
+                Action::make('cancel')->label('Cancelar partida')->requiresConfirmation()
+                    ->visible(fn (MaintenanceWorkProgramItem $record): bool => $this->canManage() && $record->status === 'planned')
+                    ->schema([Textarea::make('reason')->label('Motivo de cancelación')->maxLength(1000)
+                        ->required(fn (): bool => $this->program()->status === MaintenanceWorkProgramStatus::Active)])
+                    ->action(fn (MaintenanceWorkProgramItem $record, array $data): MaintenanceWorkProgramItem => app(MaintenanceWorkProgram::class)->cancel(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data['reason'] ?? null)),
             ])->toolbarActions([]);
+    }
+
+    private function program(): WorkProgram
+    {
+        return $this->getOwnerRecord()->workProgram()->first() ?? new WorkProgram(['status' => MaintenanceWorkProgramStatus::Draft, 'revision' => 0]);
+    }
+
+    private function canManage(): bool
+    {
+        return $this->program()->status !== MaintenanceWorkProgramStatus::Completed
+            && (auth()->user()?->can('create', [MaintenanceWorkProgramItem::class, $this->getOwnerRecord()]) ?? false);
+    }
+
+    private function requiresReprogrammingReason(?MaintenanceWorkProgramItem $record, Get $get): bool
+    {
+        if ($this->program()->status !== MaintenanceWorkProgramStatus::Active) {
+            return false;
+        }
+        if (! $record) {
+            return true;
+        }
+
+        foreach (['maintenance_activity_concept_id', 'maintenance_activity_suboption_id', 'maintenance_unit_id', 'quantity', 'track_id', 'track_section_id', 'track_switch_id'] as $field) {
+            if (! $this->samePlanningValue($field, $record->getRawOriginal($field), $get($field))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function samePlanningValue(string $field, mixed $current, mixed $submitted): bool
+    {
+        if ($field === 'quantity') {
+            return number_format((float) $current, 2, '.', '') === number_format((float) $submitted, 2, '.', '');
+        }
+
+        return (string) ($current ?? '') === (string) ($submitted ?? '');
     }
 }

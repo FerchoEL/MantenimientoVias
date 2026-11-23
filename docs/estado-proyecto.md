@@ -1880,3 +1880,11 @@ Resta abrir la interfaz en un navegador con una cuenta Administrador/Jefe, usar 
 Servicio real adecuado y confirmar una alta y recarga en MariaDB. Esa operación no
 se ejecutó para no modificar datos operativos durante la auditoría; hasta entonces
 no hay validación visual ni captura real que permita cerrar MV-035.
+
+## MV-036 — estados y reprogramación del programa — 2026-11-23
+
+**Estado: implementación en validación técnica; pendiente de comprobación manual
+en Filament/MariaDB.** Se añaden encabezado, revisiones, eventos inmutables y
+cancelación lógica sin modificar Servicio, MV-030, actividades, inventario o reportes.
+Borrador permite captura; activar crea revisión inicial; Activo exige motivo para
+cambios sustanciales; Completado solo consulta.
