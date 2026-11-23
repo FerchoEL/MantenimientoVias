@@ -1910,3 +1910,19 @@ MariaDB operativa, GCS, commit o push. Pendiente: revisión responsable y logo
 autorizado.
 
 Commit sugerido, **no ejecutado**: `feat(reports): implementar muestra PDF institucional (MV-037)`.
+## MV-039 — diseño del registro operativo de actividad — 2026-11-23
+
+**Estado: diseño técnico preparado; pendiente de revisión funcional.** Se auditó
+el modelo actual y se confirmó que no existen tablas ni interfaces de actividades
+ejecutadas o evidencias. Se creó `docs/diseno-registro-operativo-mv039.md`, que
+separa programa y ejecución, compara registros fechados independientes frente a
+una actividad principal con avances diarios y recomienda esta última alternativa
+como propuesta técnica no aprobada. La propuesta conserva referencia, revisión y
+snapshot de la partida programada sin modificarla, y asocia cada avance al
+Periodo que lo contiene.
+
+Permanecen pendientes de decisión operativa: ejecución multidiaria, no
+programadas, sobre-ejecución, reprogramación tras iniciar trabajo, correcciones
+históricas, ubicación obligatoria, actividades generales de Planta, estados y
+evidencias. No se crearon migraciones, modelos, tablas, permisos, formularios ni
+datos; no se ejecutaron operaciones sobre MariaDB, GCS, seeders, commit o push.
