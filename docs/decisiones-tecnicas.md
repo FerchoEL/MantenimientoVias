@@ -763,3 +763,7 @@ La descarga exige lectura autorizada del Servicio y `maintenance.program.view`;
 mantiene el alcance temporal del Supervisor. Solo representa snapshots, estados y
 eventos existentes. Folio, firmas, actividades ejecutadas, materiales, reporte por
 Periodo y almacenamiento oficial quedan fuera de alcance.
+
+## MV-040 — base de actividades operativas — 2026-11-23
+
+Se implementa la estructura técnica propuesta en MV-039: actividad principal, avances diarios y eventos inmutables. La partida de programa permanece opcional; la actividad conserva snapshot, revisión y cantidad de referencia sin modificar planeación. Se usan FKs restrictivas e índices para Servicio, partida, actividad, Periodo y fecha. Los valores técnicos iniciales programmed y pending permiten persistencia, pero no aprueban orígenes, estados ni transiciones. Persisten como pendientes la sobre-ejecución, correcciones, ubicación obligatoria, evidencias, actividades no programadas y reglas de captura por estado de Periodo.

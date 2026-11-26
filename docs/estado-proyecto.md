@@ -1926,3 +1926,23 @@ programadas, sobre-ejecución, reprogramación tras iniciar trabajo, correccione
 históricas, ubicación obligatoria, actividades generales de Planta, estados y
 evidencias. No se crearon migraciones, modelos, tablas, permisos, formularios ni
 datos; no se ejecutaron operaciones sobre MariaDB, GCS, seeders, commit o push.
+
+## MV-040 — migraciones y modelos de actividades — 2026-11-23
+
+**Estado: implementado y verificado en SQLite; pendiente de validación MariaDB autorizada.** Se agregaron migraciones aditivas, modelos, factories y relaciones para actividades, avances y eventos inmutables. Las pruebas dirigidas aprobaron 4 pruebas y 14 aserciones; no se ejecutaron migraciones ni escrituras sobre MariaDB operativa, GCS, seeders, commit o push. La suite completa permanece por ejecutar y las reglas operativas pendientes de MV-039 no se consideran aprobadas.
+
+### Validación MariaDB aislada — 2026-11-26
+
+Se inicializó una instancia desechable MariaDB 10.11.14 bajo
+`/tmp/mv040-mariadb-diagnostic`, con socket propio, `skip_networking=1` y la base
+`mv040_isolated`; se confirmó explícitamente que no era
+`kp_mantenimiento_vias`. Las migraciones completas ejecutaron, incluyendo las
+tres de MV-040. `SHOW CREATE TABLE` confirmó FKs restrictivas, índices previstos,
+`DECIMAL(12,2)` y columnas JSON validadas por MariaDB. Se revirtieron únicamente
+esas tres migraciones con `--step=3`, desaparecieron sus tablas y registros de la
+tabla `migrations`, y se reaplicaron correctamente.
+
+Las garantías Partida–Servicio y Avance–Periodo–Servicio no son FKs compuestas;
+se validan en los modelos y deberán revalidarse de forma transaccional al capturar.
+Pruebas dirigidas: 4 pruebas, 14 aserciones aprobadas. Pint y `git diff --check`
+aprobaron. No se ejecutó una operación sobre MariaDB operativa.

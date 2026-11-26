@@ -641,3 +641,7 @@ fueran el histórico de ejecución.
 Servicio. Las partidas añaden `planned/cancelled` y datos de cancelación;
 `maintenance_work_program_events` preserva antes/después, motivo, actor y fecha.
 La migración crea encabezados Borrador para partidas existentes sin inventar historial.
+
+## MV-040 — actividades operativas y avances
+
+maintenance_activities representa el trabajo lógico ejecutado por Servicio y puede referenciar opcionalmente una partida de programa. Conserva referencias históricas de concepto, unidad, ubicación, revisión y cantidad planeada, sin usar esta última como ejecución. maintenance_activity_progresses registra los avances fechados y su Periodo; una actividad admite varios avances en distintos Periodos del mismo Servicio. maintenance_activity_events conserva auditoría inmutable. Las FKs son restrictivas; la coherencia entre Servicio, partida y Periodo se valida por modelo y deberá revalidarse en la capa operativa. Origen y estados son valores estructurales provisionales, no reglas funcionales aprobadas.

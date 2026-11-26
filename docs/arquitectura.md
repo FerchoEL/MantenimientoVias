@@ -126,3 +126,7 @@ La presentación usa un layout Blade institucional común y una vista específic
 Programa. Separa encabezado, cuadrícula, barras de sección, tablas y pie para
 reutilización posterior. `barryvdh/laravel-dompdf` transforma la vista a PDF carta
 horizontal, sin almacenar documentos en GCS ni declarar un reporte oficial.
+
+## MV-040 — persistencia de ejecución
+
+La ejecución no reutiliza partidas de programa: una actividad operativa conserva su snapshot inicial y separa cada avance diario en maintenance_activity_progresses. La autorización, captura, transiciones y evidencias no forman parte de esta base de persistencia y se implementarán posteriormente.
