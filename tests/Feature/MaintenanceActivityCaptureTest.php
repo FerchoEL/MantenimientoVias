@@ -51,6 +51,10 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
     private function item(MaintenanceService $service, MaintenanceWorkProgramStatus $status = MaintenanceWorkProgramStatus::Active, array $attributes = []): MaintenanceWorkProgramItem
     {
         MaintenanceWorkProgram::query()->create(['maintenance_service_id' => $service->id, 'status' => $status, 'revision' => 3]);
+        if (! array_key_exists('track_id', $attributes) && ! array_key_exists('track_section_id', $attributes) && ! array_key_exists('track_switch_id', $attributes)) {
+            $track = Track::factory()->for($service->plant)->create();
+            $attributes['track_section_id'] = TrackSection::factory()->for($track)->create()->id;
+        }
 
         return MaintenanceWorkProgramItem::factory()->for($service, 'service')->create($attributes);
     }
@@ -60,6 +64,9 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
         app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
             'maintenance_work_program_item_id' => $item->id,
+            'selected_track_id' => $item->section?->track_id,
+            'track_section_id' => $item->track_section_id,
+            'track_switch_id' => $item->track_switch_id,
             'responsible_id' => $actor->id,
             'notes' => 'Captura de prueba',
             'execution_date' => '2026-11-05',
@@ -163,6 +170,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $activity = app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
             'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
             'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'selected_track_id' => $track->id,
             'track_section_id' => $section->id,
             'responsible_id' => $actor->id,
             'execution_date' => '2026-11-05',
@@ -180,7 +188,9 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $actor = $this->actor();
         $service = $this->service();
         $track = Track::factory()->for($service->plant)->create();
-        $foreignTrack = Track::factory()->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $otherSection = TrackSection::factory()->for(Track::factory()->for($service->plant)->create())->create();
+        $foreignSection = TrackSection::factory()->for(Track::factory()->create())->create();
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
         $data = [
             'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
@@ -191,8 +201,29 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         ];
 
         try {
-            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'track_id' => $foreignTrack->id]);
-            $this->fail('A track from another plant was accepted.');
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, $data);
+            $this->fail('A capture without a location was accepted.');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('maintenance_activities', 0);
+        }
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'selected_track_id' => $track->id]);
+            $this->fail('A track without a section was accepted.');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('maintenance_activities', 0);
+        }
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'selected_track_id' => $track->id, 'track_section_id' => $otherSection->id]);
+            $this->fail('A section from another track was accepted.');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('maintenance_activities', 0);
+        }
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'selected_track_id' => $track->id, 'track_section_id' => $foreignSection->id]);
+            $this->fail('A section from another plant was accepted.');
         } catch (ValidationException) {
             $this->assertDatabaseCount('maintenance_activities', 0);
         }
@@ -205,7 +236,28 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         }
 
         $this->expectException(ValidationException::class);
-        app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'track_id' => $track->id, 'track_switch_id' => TrackSwitch::factory()->for($service->plant)->create()->id]);
+        app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'selected_track_id' => $track->id, 'track_section_id' => $section->id, 'track_switch_id' => TrackSwitch::factory()->for($service->plant)->create()->id]);
+    }
+
+    public function test_unprogrammed_activity_can_capture_an_active_switch_from_the_service_plant(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+
+        $activity = app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'track_switch_id' => $switch->id,
+            'responsible_id' => $actor->id,
+            'execution_date' => '2026-11-05',
+            'quantity' => '3.00',
+        ]);
+
+        $this->assertSame($switch->id, $activity->track_switch_id);
+        $this->assertNull($activity->track_id);
+        $this->assertNull($activity->track_section_id);
     }
 
     public function test_filament_capture_preloads_a_program_item_and_lists_the_saved_activity(): void

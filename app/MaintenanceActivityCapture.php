@@ -42,17 +42,28 @@ class MaintenanceActivityCapture
                 throw ValidationException::withMessages(['maintenance_activity_concept_id' => 'Seleccione un concepto y unidad activos.']);
             }
             $suboptionId = $item?->maintenance_activity_suboption_id ?? ($data['maintenance_activity_suboption_id'] ?? null);
-            $trackId = $item?->track_id ?? ($data['track_id'] ?? null);
-            $sectionId = $item?->track_section_id ?? ($data['track_section_id'] ?? null);
-            $switchId = $item?->track_switch_id ?? ($data['track_switch_id'] ?? null);
+            $trackId = array_key_exists('track_id', $data) ? $data['track_id'] : $item?->track_id;
+            $sectionId = array_key_exists('track_section_id', $data) ? $data['track_section_id'] : $item?->track_section_id;
+            $switchId = array_key_exists('track_switch_id', $data) ? $data['track_switch_id'] : $item?->track_switch_id;
+            $selectedTrackId = $data['selected_track_id'] ?? null;
             if ($suboptionId !== null && ! MaintenanceActivitySuboption::query()->whereKey($suboptionId)->where('maintenance_activity_concept_id', $conceptId)->where('active', true)->exists()) {
                 throw ValidationException::withMessages(['maintenance_activity_suboption_id' => 'La subopción debe pertenecer al concepto y estar activa.']);
             }
-            if (collect([$trackId, $sectionId, $switchId])->filter()->count() > 1) {
-                throw ValidationException::withMessages(['track_id' => 'Seleccione una sola ubicación: vía, tramo o cambio.']);
+            if ($sectionId === null && $switchId === null) {
+                throw ValidationException::withMessages(['track_section_id' => 'Seleccione una vía con tramo o un cambio de vía.']);
             }
-            if (($trackId && ! Track::query()->whereKey($trackId)->where('plant_id', $service->plant_id)->where('active', true)->exists()) || ($sectionId && ! TrackSection::query()->whereKey($sectionId)->where('active', true)->whereHas('track', fn ($track) => $track->where('plant_id', $service->plant_id)->where('active', true))->exists()) || ($switchId && ! TrackSwitch::query()->whereKey($switchId)->where('plant_id', $service->plant_id)->where('active', true)->exists())) {
-                throw ValidationException::withMessages(['track_id' => 'La ubicación debe pertenecer a la planta del Servicio y estar activa.']);
+            if ($trackId !== null || ($sectionId !== null && $switchId !== null) || ($switchId !== null && $selectedTrackId !== null)) {
+                throw ValidationException::withMessages(['track_id' => 'Seleccione una sola ubicación: vía con tramo o cambio.']);
+            }
+            if ($sectionId !== null) {
+                $selectedTrack = Track::query()->whereKey($selectedTrackId)->where('plant_id', $service->plant_id)->where('active', true)->first();
+                $section = TrackSection::query()->with('track')->whereKey($sectionId)->where('active', true)->first();
+                if ($selectedTrack === null || $section === null || ! $section->track->active || $section->track->plant_id !== $service->plant_id || $section->track_id !== $selectedTrack->id) {
+                    throw ValidationException::withMessages(['track_section_id' => 'El tramo debe pertenecer a la vía activa seleccionada de la planta del Servicio.']);
+                }
+            }
+            if ($switchId !== null && ! TrackSwitch::query()->whereKey($switchId)->where('plant_id', $service->plant_id)->where('active', true)->exists()) {
+                throw ValidationException::withMessages(['track_switch_id' => 'El cambio debe pertenecer a la planta del Servicio y estar activo.']);
             }
             $activity = $service->activities()->create([
                 'maintenance_work_program_item_id' => $item?->id, 'maintenance_activity_concept_id' => $conceptId,

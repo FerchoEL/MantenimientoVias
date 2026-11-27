@@ -652,4 +652,4 @@ El renglón diario del reporte se representa por `maintenance_activity_progresse
 
 ### MV-042 — ubicación real
 
-La actividad conserva una sola de las referencias existentes `track_id`, `track_section_id` o `track_switch_id`; ninguna representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. La ausencia de las tres referencias representa una captura General. Los nombres históricos de ubicación ya existentes se conservan en la actividad.
+Toda actividad diaria nueva debe conservar un `track_section_id` junto con su Vía derivada, o un `track_switch_id`; ninguna referencia representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. No se permite la captura general ni sin ubicación; los registros históricos existentes no se modifican. Los nombres históricos de ubicación ya existentes se conservan en la actividad.

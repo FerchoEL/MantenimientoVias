@@ -50,7 +50,7 @@ class ActivitiesRelationManager extends RelationManager
                     $set('maintenance_activity_concept_id', $item?->maintenance_activity_concept_id);
                     $set('maintenance_activity_suboption_id', $item?->maintenance_activity_suboption_id);
                     $set('maintenance_unit_id', $item?->maintenance_unit_id);
-                    $set('location_type', $item?->track_switch_id ? 'switch' : ($item?->track_id || $item?->track_section_id ? 'track' : 'general'));
+                    $set('location_type', $item?->track_switch_id ? 'switch' : ($item?->track_id || $item?->track_section_id ? 'track' : null));
                     $set('selected_track_id', $item?->track_id ?? $item?->section?->track_id);
                     $set('track_id', $item?->track_section_id ? null : $item?->track_id);
                     $set('track_section_id', $item?->track_section_id);
@@ -60,7 +60,7 @@ class ActivitiesRelationManager extends RelationManager
                 ->options(fn (): array => MaintenanceActivityConcept::query()->activeOrdered()->get()->mapWithKeys(fn ($concept): array => [$concept->id => trim(($concept->code ? $concept->code.' — ' : '').$concept->name)])->all()),
             Select::make('maintenance_unit_id')->label('Unidad')->searchable()->options(fn (): array => MaintenanceUnit::query()->activeOrdered()->get()->mapWithKeys(fn ($unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
             TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
-            Select::make('location_type')->label('Ubicación del trabajo')->options(['track' => 'Vía', 'switch' => 'Cambio de vía', 'general' => 'General / sin ubicación'])->default('general')->live()
+            Select::make('location_type')->label('Ubicación del trabajo')->options(['track' => 'Vía', 'switch' => 'Cambio de vía'])->required()->live()
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     if ($state !== 'track') {
                         $set('selected_track_id', null);
@@ -71,20 +71,20 @@ class ActivitiesRelationManager extends RelationManager
                         $set('track_switch_id', null);
                     }
                 }),
-            Select::make('selected_track_id')->label('Vía')->searchable()->live()->visible(fn (Get $get): bool => $get('location_type') === 'track')
+            Select::make('selected_track_id')->label('Vía')->searchable()->live()->required(fn (Get $get): bool => $get('location_type') === 'track')->visible(fn (Get $get): bool => $get('location_type') === 'track')
                 ->options(fn (): array => Track::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all())
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     $set('track_id', $state);
                     $set('track_section_id', null);
                 }),
-            Select::make('track_section_id')->label('Tramo')->searchable()->visible(fn (Get $get): bool => $get('location_type') === 'track')
+            Select::make('track_section_id')->label('Tramo')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'track')->visible(fn (Get $get): bool => $get('location_type') === 'track')
                 ->options(fn (Get $get): array => TrackSection::query()->where('track_id', $get('selected_track_id'))->where('active', true)->orderBy('name')->pluck('name', 'id')->all())
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     if ($state !== null) {
                         $set('track_id', null);
                     }
                 }),
-            Select::make('track_switch_id')->label('Cambio de vía')->searchable()->visible(fn (Get $get): bool => $get('location_type') === 'switch')
+            Select::make('track_switch_id')->label('Cambio de vía')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'switch')->visible(fn (Get $get): bool => $get('location_type') === 'switch')
                 ->options(fn (): array => TrackSwitch::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all()),
             Select::make('responsible_id')->label('Responsable')->required()->searchable()->options(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all()),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
@@ -102,7 +102,7 @@ class ActivitiesRelationManager extends RelationManager
                 TextColumn::make('location')->label('Ubicación')->state(fn (MaintenanceActivity $record): string => $record->track?->name
                     ?? ($record->section ? $record->section->track->name.' / '.$record->section->name : null)
                     ?? $record->trackSwitch?->name
-                    ?? 'General'),
+                    ?? 'Sin ubicación histórica'),
             ])->headerActions([
                 CreateAction::make()->label('Registrar actividad diaria')->modalSubmitActionLabel('Guardar actividad')->createAnother(false)
                     ->authorize(fn (): bool => auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false)
