@@ -645,3 +645,7 @@ La migración crea encabezados Borrador para partidas existentes sin inventar hi
 ## MV-040 — actividades operativas y avances
 
 maintenance_activities representa el trabajo lógico ejecutado por Servicio y puede referenciar opcionalmente una partida de programa. Conserva referencias históricas de concepto, unidad, ubicación, revisión y cantidad planeada, sin usar esta última como ejecución. maintenance_activity_progresses registra los avances fechados y su Periodo; una actividad admite varios avances en distintos Periodos del mismo Servicio. maintenance_activity_events conserva auditoría inmutable. Las FKs son restrictivas; la coherencia entre Servicio, partida y Periodo se valida por modelo y deberá revalidarse en la capa operativa. Origen y estados son valores estructurales provisionales, no reglas funcionales aprobadas.
+
+### MV-041-R — renglón operativo
+
+El renglón diario del reporte se representa por `maintenance_activity_progresses`: fecha, cantidad real y Periodo. `maintenance_activities` conserva la identidad, contexto y snapshots; puede no tener partida para trabajo no programado, usando los catálogos existentes. El esquema actual no representa varias ubicaciones en un mismo renglón ni material/inventario; esas decisiones no se inventan en esta fase.

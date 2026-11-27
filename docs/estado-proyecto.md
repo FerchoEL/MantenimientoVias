@@ -1997,3 +1997,21 @@ pruebas de compatibilidad de anclas 1–28 y de regresión semanal/quincenal.
 No se cambiaron migraciones, tablas, datos históricos, Servicio, `none`, permisos,
 programas, actividades, inventario, reportes, GCS ni MV-040; tampoco se ejecutaron
 migraciones, seeders, pruebas contra MariaDB operativa, commit o push.
+
+## MV-041 — captura de actividades — 2026-11-27
+
+**Estado: implementación inicial en SQLite aislada.** En **Servicios → Actividades** se puede registrar una actividad desde una partida vigente del programa activo del Servicio. La partida precarga y congela concepto, subopción, unidad, ubicación, cantidad de referencia, revisión y snapshot; el operador sólo selecciona la partida, responsable y observaciones. El servidor reautoriza y conserva la actividad lógica separada de los avances diarios: no se abre Periodo ni se crea progreso.
+
+Pendientes: captura diaria por Periodo (MV-044), actividades no programadas, reglas de sobre-ejecución/corrección/estados, evidencias e inventario. No se ejecutaron migraciones, seeders ni operaciones contra MariaDB operativa.
+
+### Revisión funcional MV-041-R — 2026-11-27
+
+Se confirmó una desviación: la interfaz actual crea sólo una actividad lógica `pending` desde una partida activa; no representa la jornada ni genera avance del Periodo. La decisión vigente separa Programa (guía consultable) de captura diaria (trabajo realmente realizado, programado o no). La siguiente corrección, en un único cambio acotado, deberá resolver el Periodo por fecha, validar que admita captura y guardar actividad/avance de forma transaccional. Siguen pendientes ubicación múltiple/general de Planta, material sin inventario, continuidad/duplicados, evidencia, sobre-ejecución, correcciones y estados; no se implementaron aquí.
+
+### MV-041-FIX-A — captura diaria individual — 2026-11-27
+
+La captura diaria crea exactamente una actividad lógica nueva, un avance y un evento por guardado; no agrupa ni reutiliza actividades aunque coincidan concepto, fecha, responsable o ubicación. Resuelve un Periodo abierto por fecha, conserva snapshots de partidas programadas y permite conceptos activos no programados. Se validan subopción compatible y una ubicación activa de la Planta. Las pruebas de captura actualizadas aprobaron 7 pruebas y 16 aserciones en SQLite aislada; faltan la integración Filament completa y la suite total verificable.
+
+### MV-041-OPERATIVO — 2026-11-27
+
+La captura informa de forma visible cuando la fecha no pertenece a un Periodo abierto; no abre Periodos automáticamente. El listado usa fecha y cantidad ejecutadas del avance, no fecha de creación ni cantidad planeada. El Supervisor accede por sus Servicios autorizados —el scope y la Policy existentes restringen la lista a asignaciones vigentes— y reutiliza el mismo formulario. No existe persistencia de evidencias aún; su vínculo se implementará en la actividad específica de evidencias.

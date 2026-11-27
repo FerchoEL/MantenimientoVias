@@ -200,3 +200,7 @@ Se valida contra la Planta del Servicio. Tramo se resuelve por su Vía y Cambio 
 
 La alternativa recomendada mantiene separadas planeación y ejecución, soporta varios días y Periodos, y conserva la referencia histórica del programa. MV-039 no está funcionalmente aprobado: faltan decisiones de operación sobre sobre-ejecución, no programadas, correcciones, ubicación, estados y evidencias. No iniciar MV-040 automáticamente.
 
+## Aclaración vigente MV-041-R — 2026-11-27
+
+La captura real se define como diaria y operativa: el Programa guía, pero no limita los conceptos activos que un Supervisor autorizado puede registrar. La implementación actual que exige una partida programada es parcial y deberá sustituirse en una corrección acotada que resuelva el Periodo por fecha y cree el avance correspondiente, sin convertir la planeación en ejecución.
+

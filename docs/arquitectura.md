@@ -130,3 +130,7 @@ horizontal, sin almacenar documentos en GCS ni declarar un reporte oficial.
 ## MV-040 — persistencia de ejecución
 
 La ejecución no reutiliza partidas de programa: una actividad operativa conserva su snapshot inicial y separa cada avance diario en maintenance_activity_progresses. La autorización, captura, transiciones y evidencias no forman parte de esta base de persistencia y se implementarán posteriormente.
+
+## MV-041-R — separación de planificación y captura diaria
+
+El Programa permanece como consulta de planificación; la captura diaria ocurre en el Servicio asignado y registra el trabajo realmente realizado. La futura acción única resolverá el Periodo por fecha, creará/reutilizará la actividad lógica sin agrupar trabajos distintos automáticamente y guardará el avance diario. No cambia la arquitectura física ni concede al Supervisor edición de partidas o revisiones.

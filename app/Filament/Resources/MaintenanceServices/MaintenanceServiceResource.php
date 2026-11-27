@@ -6,6 +6,7 @@ use App\Filament\Resources\MaintenanceServices\Pages\CreateMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Resources\MaintenanceServices\Schemas\MaintenanceServiceForm;
 use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
@@ -159,6 +160,7 @@ class MaintenanceServiceResource extends Resource
     {
         return [
             'programa' => WorkProgramItemsRelationManager::class,
+            'actividades' => ActivitiesRelationManager::class,
         ];
     }
 

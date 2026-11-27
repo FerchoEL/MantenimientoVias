@@ -789,3 +789,11 @@ Impacto: `MaintenancePeriodLifecycle` aplica la secuencia bajo los locks/transac
 Ejemplos comprobados: inicio 29-01-2027 produce 29-01–27-02, 28-02–28-03 y 29-03–28-04; inicio 31-01-2027 produce 31-01–27-02, 28-02–30-03, 31-03–29-04, 30-04–30-05 y 31-05–29-06. En 2028, el inicio 31-01 genera 31-01–28-02 y el siguiente comienza el 29-02. Si existe fecha final, el último corte continúa pudiendo ser parcial sólo cuando termina exactamente en ella.
 
 Impacto limitado: se elimina únicamente el rechazo de anclas 29, 30 y 31 en `MaintenancePeriodLifecycle`. No se modifican Servicio, frecuencias semanal/quincenal/`none`, apertura manual, transacciones, bloqueos, autorizaciones, programas, tablas, migraciones, datos históricos ni MV-040.
+
+## MV-041 — captura mínima de actividades — 2026-11-27
+
+La captura se incorpora como relación de un Servicio, no como módulo global. Sólo admite partidas vigentes de un programa activo del mismo Servicio. La operación transaccional bloquea Servicio, partida y programa, reautoriza `maintenance.activity.create`, copia las referencias y el snapshot del programa, deja la actividad `pending`/`programmed` y registra su evento de creación. No crea avances diarios ni asigna Periodo, evidencias, inventario, reporte, folio, corrección, estados nuevos o actividades no programadas.
+
+### MV-041-R — decisión funcional vigente
+
+La captura diaria es independiente de la administración del Programa: éste es guía prioritaria, no lista cerrada. La corrección posterior deberá permitir una partida programada o un concepto activo de catálogo, resolver el Periodo por Servicio y fecha, y persistir en una sola transacción la actividad lógica necesaria y su avance diario. La restricción actual de partida `planned` y Programa `active` se conserva temporalmente como implementación parcial; queda sustituida como requisito funcional futuro. No se crean programas ficticios ni se modifican partidas por trabajo extraordinario.
