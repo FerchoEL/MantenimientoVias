@@ -778,6 +778,14 @@ Se implementa la estructura técnica propuesta en MV-039: actividad principal, a
 - Al crear o cambiar fechas/frecuencia de un Servicio, semanal no puede durar inicialmente menos de 7 días ni quincenal menos de 15. La restricción no revalida retrospectivamente Servicios existentes cuando se editen campos ajenos a esas tres propiedades.
 - `none` conserva la apertura manual y sus duraciones/huecos actuales, por instrucción expresa de no modificarlo todavía.
 
-**Días 29, 30 y 31:** el mes aniversario no define qué hacer cuando el mes destino no contiene el día ancla. No se inventa una regla: la apertura mensual se rechaza en ese caso hasta aprobación operativa. La propuesta técnica más simple es usar el último día natural del mes destino y conservar el ancla original para el siguiente cálculo; requiere aprobación antes de implementarse.
+**Días 29, 30 y 31:** esta incertidumbre quedó sustituida por la decisión aprobada en AUD-002-A, registrada a continuación.
 
 Impacto: `MaintenancePeriodLifecycle` aplica la secuencia bajo los locks/transacciones existentes; `MaintenanceService` y su formulario Filament impiden el primer ciclo semanal/quincenal insuficiente. No se alteran tablas, migraciones, permisos, actividades, inventario, reportes ni MV-040.
+
+## AUD-002-A — aniversarios mensuales 29–31 — 2026-11-27
+
+**Responsable funcional:** Dirección, mediante la solicitud «AUD-002-A — Corrección puntual de aniversarios mensuales». **Estatus:** aprobado e implementado. Para un Servicio mensual, cada aniversario se calcula desde `MaintenanceService.start_date` original: conserva su día ancla cuando existe y, si el mes destino no lo contiene, usa el último día natural disponible. El siguiente cálculo vuelve a usar la fecha de inicio original, no la fecha ajustada del corte anterior. Cada Periodo termina el día previo al aniversario y el siguiente inicia en ese aniversario, sin huecos ni solapamientos.
+
+Ejemplos comprobados: inicio 29-01-2027 produce 29-01–27-02, 28-02–28-03 y 29-03–28-04; inicio 31-01-2027 produce 31-01–27-02, 28-02–30-03, 31-03–29-04, 30-04–30-05 y 31-05–29-06. En 2028, el inicio 31-01 genera 31-01–28-02 y el siguiente comienza el 29-02. Si existe fecha final, el último corte continúa pudiendo ser parcial sólo cuando termina exactamente en ella.
+
+Impacto limitado: se elimina únicamente el rechazo de anclas 29, 30 y 31 en `MaintenancePeriodLifecycle`. No se modifican Servicio, frecuencias semanal/quincenal/`none`, apertura manual, transacciones, bloqueos, autorizaciones, programas, tablas, migraciones, datos históricos ni MV-040.

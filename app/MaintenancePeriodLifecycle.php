@@ -133,11 +133,6 @@ class MaintenancePeriodLifecycle
     private function monthlyPeriodEnd(CarbonImmutable $serviceStart, int $sequence): CarbonImmutable
     {
         $nextAnniversary = $serviceStart->addMonthsNoOverflow($sequence + 1);
-        if ($nextAnniversary->day !== $serviceStart->day) {
-            throw ValidationException::withMessages([
-                'start_date' => 'La regla mensual para Servicios iniciados los días 29, 30 o 31 requiere una decisión operativa antes de abrir periodos.',
-            ]);
-        }
 
         return $nextAnniversary->subDay();
     }

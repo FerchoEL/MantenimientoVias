@@ -222,13 +222,63 @@ class MaintenancePeriodLifecycleTest extends DatabaseTestCase
         $this->assertSame('2026-11-18', $next->end_date->toDateString());
     }
 
-    public function test_monthly_periods_reject_ambiguous_29_30_and_31_anniversaries(): void
+    public static function monthlyAnniversarySequences(): array
+    {
+        return [
+            'day 29' => ['2027-01-29', [
+                ['2027-01-29', '2027-02-27'],
+                ['2027-02-28', '2027-03-28'],
+                ['2027-03-29', '2027-04-28'],
+            ]],
+            'day 30' => ['2027-01-30', [
+                ['2027-01-30', '2027-02-27'],
+                ['2027-02-28', '2027-03-29'],
+                ['2027-03-30', '2027-04-29'],
+            ]],
+            'day 31' => ['2027-01-31', [
+                ['2027-01-31', '2027-02-27'],
+                ['2027-02-28', '2027-03-30'],
+                ['2027-03-31', '2027-04-29'],
+                ['2027-04-30', '2027-05-30'],
+                ['2027-05-31', '2027-06-29'],
+            ]],
+            'leap year day 31' => ['2028-01-31', [
+                ['2028-01-31', '2028-02-28'],
+                ['2028-02-29', '2028-03-30'],
+                ['2028-03-31', '2028-04-29'],
+            ]],
+        ];
+    }
+
+    #[DataProvider('monthlyAnniversarySequences')]
+    public function test_monthly_periods_preserve_the_original_anniversary_for_days_29_to_31(string $serviceStart, array $expectedPeriods): void
     {
         $actor = $this->manager();
-        $service = $this->service(['start_date' => '2026-01-31', 'report_frequency' => ReportFrequency::Monthly]);
+        $service = $this->service(['start_date' => $serviceStart, 'report_frequency' => ReportFrequency::Monthly]);
 
-        $this->assertRejected(fn () => $this->open($actor, $service, '2026-01-31', '2026-02-27'), 'start_date');
-        $this->assertDatabaseCount('maintenance_periods', 0);
+        foreach ($expectedPeriods as [$start, $end]) {
+            $period = $this->open($actor, $service, $start, $end);
+            $this->assertSame($start, $period->start_date->toDateString());
+            $this->assertSame($end, $period->end_date->toDateString());
+        }
+
+        $this->assertSame(count($expectedPeriods), $service->periods()->count());
+    }
+
+    public function test_monthly_period_allows_a_final_partial_cut_for_a_day_31_anniversary(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service([
+            'start_date' => '2027-01-31',
+            'end_date' => '2027-04-15',
+            'report_frequency' => ReportFrequency::Monthly,
+        ]);
+
+        $this->open($actor, $service, '2027-01-31', '2027-02-27');
+        $this->open($actor, $service, '2027-02-28', '2027-03-30');
+        $last = $this->open($actor, $service, '2027-03-31', '2027-04-15');
+
+        $this->assertSame('2027-04-15', $last->end_date->toDateString());
     }
 
     public function test_opening_periods_preserves_the_existing_service_and_work_program(): void

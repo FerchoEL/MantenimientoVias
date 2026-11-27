@@ -1964,10 +1964,7 @@ modelo y el formulario Filament rechazan Servicios semanales/quincenales nuevos
 con una vigencia inicial menor a 7/15 días, sin revalidar cambios no relacionados
 de Servicios históricos.
 
-La regla mensual de anclas 29, 30 o 31 sigue pendiente: si el mes destino no
-contiene ese día, la apertura se rechaza en vez de inventar una regla. Se propuso
-usar el último día natural del mes destino, manteniendo el ancla original para
-los cálculos siguientes; requiere aprobación operativa.
+La regla mensual de anclas 29, 30 o 31 fue resuelta posteriormente por AUD-002-A.
 
 Pruebas añadidas/actualizadas: ciclos completos y parciales final semanal y
 quincenal, aniversario mensual, continuidad, huecos/solapamientos, vigencia,
@@ -1979,6 +1976,24 @@ Regresión de alcance de Servicio: **28 pruebas, 147 aserciones**, aprobadas.
 Suite completa: **430 aprobadas, 8 omitidas, 2,417 aserciones**, sin fallos.
 
 No se ejecutaron migraciones, seeders, pruebas contra MariaDB operativa, cambios
-de datos, GCS, commit ni push. Pendientes para captura diaria: aprobar la regla
-29/30/31 y mantener la futura frontera transaccional de MV-041 para validar
-Servicio, Periodo, estado y actor al persistir avances.
+de datos, GCS, commit ni push. Pendiente para captura diaria: mantener la futura
+frontera transaccional de MV-041 para validar Servicio, Periodo, estado y actor
+al persistir avances.
+
+## AUD-002-A — aniversarios mensuales 29–31 — 2026-11-27
+
+**Estado: terminado y verificado en SQLite aislada.** Se eliminó el rechazo que
+AUD-002 aplicaba cuando el mes destino no contenía los días 29, 30 o 31. El
+aniversario mensual se calcula siempre desde la fecha inicial original del
+Servicio: usa ese mismo día cuando existe y, de lo contrario, el último día del
+mes. Un ajuste de febrero no altera la referencia de marzo ni de meses
+posteriores; el Periodo termina el día anterior al siguiente aniversario.
+
+Las pruebas cubren inicios los días 29, 30 y 31, enero–febrero, febrero–marzo,
+año bisiesto, recuperación del día ancla, Servicio sin fecha final, continuidad y
+un último corte parcial que termina exactamente en la fecha final. Permanecen las
+pruebas de compatibilidad de anclas 1–28 y de regresión semanal/quincenal.
+
+No se cambiaron migraciones, tablas, datos históricos, Servicio, `none`, permisos,
+programas, actividades, inventario, reportes, GCS ni MV-040; tampoco se ejecutaron
+migraciones, seeders, pruebas contra MariaDB operativa, commit o push.
