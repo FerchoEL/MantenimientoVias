@@ -15,6 +15,53 @@ use LogicException;
 
 class MaintenancePeriodLifecycle
 {
+    public function findOrOpenForCapture(MaintenanceService $service, CarbonImmutable $date, User $actor): MaintenancePeriod
+    {
+        $existing = $service->periods()->lockForUpdate()->whereDate('start_date', '<=', $date)->whereDate('end_date', '>=', $date)->first();
+        if ($existing) {
+            if ($existing->status !== MaintenancePeriodStatus::Open) {
+                throw ValidationException::withMessages(['execution_date' => 'El periodo correspondiente no admite capturas ordinarias.']);
+            }
+
+            return $existing;
+        }
+
+        if ($date->lt($service->start_date) || ($service->end_date && $date->gt($service->end_date)) || $service->report_frequency === ReportFrequency::None) {
+            throw ValidationException::withMessages(['execution_date' => 'La fecha debe pertenecer a la vigencia del Servicio y a un periodo disponible.']);
+        }
+
+        $periods = $service->periods()->lockForUpdate()->orderBy('start_date')->get();
+        $start = CarbonImmutable::instance($service->start_date);
+        foreach ($periods as $sequence => $period) {
+            $end = $this->fullPeriodEnd($service, $sequence);
+            if ($service->end_date && $service->end_date->lt($end)) {
+                $end = CarbonImmutable::instance($service->end_date);
+            }
+            if (! $period->start_date->equalTo($start) || ! $period->end_date->equalTo($end)) {
+                throw ValidationException::withMessages(['execution_date' => 'La secuencia de periodos del Servicio es inconsistente; no se puede abrir un corte para esta captura.']);
+            }
+            $start = $end->addDay();
+        }
+
+        for ($sequence = $periods->count(); $start->lte($date); $sequence++) {
+            $end = $this->fullPeriodEnd($service, $sequence);
+            if ($service->end_date && $service->end_date->lt($end)) {
+                $end = CarbonImmutable::instance($service->end_date);
+            }
+            if ($end->lt($start)) {
+                break;
+            }
+            $period = $service->periods()->create(['start_date' => $start, 'end_date' => $end, 'status' => MaintenancePeriodStatus::Open, 'created_by' => $actor->id]);
+            $periods->push($period);
+            if ($date->betweenIncluded($start, $end)) {
+                return $period;
+            }
+            $start = $end->addDay();
+        }
+
+        throw ValidationException::withMessages(['execution_date' => 'No fue posible encontrar o abrir un periodo válido para la fecha de captura.']);
+    }
+
     /** @param array<string, mixed> $dates */
     public function open(User $actor, int $serviceId, array $dates): MaintenancePeriod
     {

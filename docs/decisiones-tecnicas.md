@@ -797,3 +797,9 @@ La captura se incorpora como relación de un Servicio, no como módulo global. S
 ### MV-041-R — decisión funcional vigente
 
 La captura diaria es independiente de la administración del Programa: éste es guía prioritaria, no lista cerrada. La corrección posterior deberá permitir una partida programada o un concepto activo de catálogo, resolver el Periodo por Servicio y fecha, y persistir en una sola transacción la actividad lógica necesaria y su avance diario. La restricción actual de partida `planned` y Programa `active` se conserva temporalmente como implementación parcial; queda sustituida como requisito funcional futuro. No se crean programas ficticios ni se modifican partidas por trabajo extraordinario.
+
+## MV-042 — ubicación única de la captura diaria — 2026-11-27
+
+Responsable funcional: usuario responsable del proyecto. Cada captura diaria admite una única ubicación estructurada de la Planta del Servicio: Vía, Tramo o Cambio de vía; también puede quedar General/sin ubicación. El selector de Vía filtra los Tramos y, al elegir un Tramo, éste es la única referencia persistida: la Vía se usa sólo para filtrar, por lo que no se guardan Vía y Tramo simultáneamente.
+
+La capa de servidor vuelve a validar actividad, estado activo y pertenencia a la Planta para Vía, Tramo y Cambio; rechaza referencias de otra Planta y combinaciones de ubicaciones. La ubicación de una partida programada se precarga, pero el operador puede elegir una ubicación real válida distinta sin alterar la partida ni su snapshot. No se agregan tablas, relaciones múltiples, permisos, inventario, evidencias ni reporte.

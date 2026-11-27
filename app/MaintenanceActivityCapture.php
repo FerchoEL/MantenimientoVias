@@ -27,11 +27,7 @@ class MaintenanceActivityCapture
             $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
             Gate::forUser(User::query()->findOrFail($actor->id))->authorize('operate', [$service, 'maintenance.activity.create']);
             $date = CarbonImmutable::parse($data['execution_date'] ?? now())->startOfDay();
-            $period = $service->periods()->lockForUpdate()->where('status', MaintenancePeriodStatus::Open)
-                ->whereDate('start_date', '<=', $date)->whereDate('end_date', '>=', $date)->first();
-            if (! $period) {
-                throw ValidationException::withMessages(['execution_date' => 'La fecha debe pertenecer a un periodo abierto del Servicio.']);
-            }
+            $period = app(MaintenancePeriodLifecycle::class)->findOrOpenForCapture($service, $date, $actor);
             $item = isset($data['maintenance_work_program_item_id']) ? $service->workProgramItems()->lockForUpdate()->findOrFail($data['maintenance_work_program_item_id']) : null;
             $program = $service->workProgram()->lockForUpdate()->first();
             if ($item && ($program?->status !== MaintenanceWorkProgramStatus::Active || $item->status !== 'planned')) {

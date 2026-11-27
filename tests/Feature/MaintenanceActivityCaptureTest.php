@@ -8,11 +8,16 @@ use App\MaintenanceActivityCapture;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
 use App\MaintenanceWorkProgramStatus;
+use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
+use App\Models\MaintenanceUnit;
 use App\Models\MaintenanceWorkProgram;
 use App\Models\MaintenanceWorkProgramItem;
+use App\Models\Track;
+use App\Models\TrackSection;
+use App\Models\TrackSwitch;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
@@ -43,11 +48,11 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         return MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Active, ...$attributes]);
     }
 
-    private function item(MaintenanceService $service, MaintenanceWorkProgramStatus $status = MaintenanceWorkProgramStatus::Active): MaintenanceWorkProgramItem
+    private function item(MaintenanceService $service, MaintenanceWorkProgramStatus $status = MaintenanceWorkProgramStatus::Active, array $attributes = []): MaintenanceWorkProgramItem
     {
         MaintenanceWorkProgram::query()->create(['maintenance_service_id' => $service->id, 'status' => $status, 'revision' => 3]);
 
-        return MaintenanceWorkProgramItem::factory()->for($service, 'service')->create();
+        return MaintenanceWorkProgramItem::factory()->for($service, 'service')->create($attributes);
     }
 
     private function create(User $actor, MaintenanceService $service, MaintenanceWorkProgramItem $item): void
@@ -147,12 +152,70 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         }
     }
 
+    public function test_unprogrammed_activity_can_capture_a_section_as_its_only_structured_location(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create(['name' => 'Vía principal']);
+        $section = TrackSection::factory()->for($track)->create(['name' => 'Tramo A']);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+
+        $activity = app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'track_section_id' => $section->id,
+            'responsible_id' => $actor->id,
+            'execution_date' => '2026-11-05',
+            'quantity' => '3.00',
+        ]);
+
+        $this->assertNull($activity->track_id);
+        $this->assertSame($section->id, $activity->track_section_id);
+        $this->assertNull($activity->track_switch_id);
+        $this->assertSame('2026-11-05', $activity->progresses()->sole()->execution_date->toDateString());
+    }
+
+    public function test_capture_rejects_locations_from_another_plant_and_simultaneous_locations(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $foreignTrack = Track::factory()->create();
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+        $data = [
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'responsible_id' => $actor->id,
+            'execution_date' => '2026-11-05',
+            'quantity' => '3.00',
+        ];
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'track_id' => $foreignTrack->id]);
+            $this->fail('A track from another plant was accepted.');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('maintenance_activities', 0);
+        }
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'track_switch_id' => TrackSwitch::factory()->create()->id]);
+            $this->fail('A switch from another plant was accepted.');
+        } catch (ValidationException) {
+            $this->assertDatabaseCount('maintenance_activities', 0);
+        }
+
+        $this->expectException(ValidationException::class);
+        app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'track_id' => $track->id, 'track_switch_id' => TrackSwitch::factory()->for($service->plant)->create()->id]);
+    }
+
     public function test_filament_capture_preloads_a_program_item_and_lists_the_saved_activity(): void
     {
         $actor = $this->actor();
         $this->actingAs($actor);
         $service = $this->service();
-        $item = $this->item($service);
+        $track = Track::factory()->for($service->plant)->create(['name' => 'Vía principal']);
+        $section = TrackSection::factory()->for($track)->create(['name' => 'Tramo A']);
+        $item = $this->item($service, attributes: ['track_section_id' => $section->id]);
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
         $manager = Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class]);
 
@@ -160,12 +223,17 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
             ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)
             ->assertSet('mountedActions.0.data.maintenance_unit_id', $item->maintenance_unit_id)
+            ->assertSet('mountedActions.0.data.location_type', 'track')
+            ->assertSet('mountedActions.0.data.selected_track_id', $track->id)
+            ->assertSet('mountedActions.0.data.track_section_id', $section->id)
             ->set('mountedActions.0.data.execution_date', '2026-11-05')
             ->set('mountedActions.0.data.quantity', '4.50')
             ->set('mountedActions.0.data.responsible_id', $actor->id)
             ->callMountedAction()
             ->assertHasNoFormErrors();
 
-        $manager->assertCanSeeTableRecords([$service->activities()->sole()]);
+        $manager->assertCanSeeTableRecords([$service->activities()->sole()])
+            ->assertSee('Vía principal')
+            ->assertSee('Tramo A');
     }
 }

@@ -11,6 +11,7 @@ use App\Models\MaintenanceServiceSupervisor;
 use App\Models\MaintenanceWorkProgram;
 use App\Models\User;
 use App\ReportFrequency;
+use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -220,6 +221,20 @@ class MaintenancePeriodLifecycleTest extends DatabaseTestCase
         $next = $this->open($actor, $service, '2026-11-12', '2026-11-18');
 
         $this->assertSame('2026-11-18', $next->end_date->toDateString());
+    }
+
+    public function test_capture_rejects_an_inconsistent_existing_period_sequence_without_creating_more_periods(): void
+    {
+        $actor = User::factory()->create();
+        $service = $this->service(['report_frequency' => ReportFrequency::Weekly]);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-05', 'end_date' => '2026-11-11']);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-19', 'end_date' => '2026-11-25']);
+
+        $this->assertRejected(
+            fn () => app(MaintenancePeriodLifecycle::class)->findOrOpenForCapture($service, CarbonImmutable::parse('2026-11-12'), $actor),
+            'execution_date',
+        );
+        $this->assertSame(2, $service->periods()->count());
     }
 
     public static function monthlyAnniversarySequences(): array

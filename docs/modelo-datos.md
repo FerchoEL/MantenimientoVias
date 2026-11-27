@@ -649,3 +649,7 @@ maintenance_activities representa el trabajo lógico ejecutado por Servicio y pu
 ### MV-041-R — renglón operativo
 
 El renglón diario del reporte se representa por `maintenance_activity_progresses`: fecha, cantidad real y Periodo. `maintenance_activities` conserva la identidad, contexto y snapshots; puede no tener partida para trabajo no programado, usando los catálogos existentes. El esquema actual no representa varias ubicaciones en un mismo renglón ni material/inventario; esas decisiones no se inventan en esta fase.
+
+### MV-042 — ubicación real
+
+La actividad conserva una sola de las referencias existentes `track_id`, `track_section_id` o `track_switch_id`; ninguna representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. La ausencia de las tres referencias representa una captura General. Los nombres históricos de ubicación ya existentes se conservan en la actividad.

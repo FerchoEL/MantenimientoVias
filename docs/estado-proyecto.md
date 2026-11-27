@@ -2015,3 +2015,9 @@ La captura diaria crea exactamente una actividad lógica nueva, un avance y un e
 ### MV-041-OPERATIVO — 2026-11-27
 
 La captura informa de forma visible cuando la fecha no pertenece a un Periodo abierto; no abre Periodos automáticamente. El listado usa fecha y cantidad ejecutadas del avance, no fecha de creación ni cantidad planeada. El Supervisor accede por sus Servicios autorizados —el scope y la Policy existentes restringen la lista a asignaciones vigentes— y reutiliza el mismo formulario. No existe persistencia de evidencias aún; su vínculo se implementará en la actividad específica de evidencias.
+
+## MV-042 — ubicación real en captura diaria — 2026-11-27
+
+**Estado: implementado en SQLite aislada; validación global pendiente de esta ejecución.** El formulario de Actividades incorpora «Ubicación del trabajo»: Vía, Cambio de vía o General/sin ubicación. Vía filtra sus Tramos activos; Cambio sólo muestra los activos de la Planta del Servicio. El cambio de tipo limpia referencias incompatibles y la selección de una partida precarga su ubicación. Para un Tramo se persiste sólo el Tramo —su Vía se obtiene por la relación existente—, con lo que se conserva el límite de una ubicación estructurada.
+
+La captura conserva fecha, cantidad y Periodo; el servidor revalida que la ubicación activa pertenezca a la Planta y rechaza ubicaciones simultáneas o manipuladas de otra Planta. El listado muestra Fecha, concepto, cantidad/unidad, ubicación y responsable. No hubo migraciones, tablas, datos operativos, inventario, evidencias, reportes, permisos, commit ni push.
