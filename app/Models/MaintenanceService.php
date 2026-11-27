@@ -46,6 +46,10 @@ class MaintenanceService extends Model
                 'start_date.required' => 'La fecha inicial es obligatoria.',
                 'end_date.after_or_equal' => 'La fecha final no puede ser anterior a la fecha inicial.',
             ])->validate();
+
+            if (! $service->exists || $service->isDirty(['start_date', 'end_date', 'report_frequency'])) {
+                $service->assertMinimumInitialPeriodDuration();
+            }
         });
 
         static::creating(function (MaintenanceService $service): void {
@@ -77,6 +81,27 @@ class MaintenanceService extends Model
             MaintenanceServiceStatus::Completed,
             MaintenanceServiceStatus::Cancelled => false,
         };
+    }
+
+    private function assertMinimumInitialPeriodDuration(): void
+    {
+        if ($this->end_date === null) {
+            return;
+        }
+
+        $minimumDays = match ($this->report_frequency) {
+            ReportFrequency::Weekly => 7,
+            ReportFrequency::Biweekly => 15,
+            default => null,
+        };
+
+        if ($minimumDays === null || $this->end_date->greaterThanOrEqualTo($this->start_date->copy()->addDays($minimumDays - 1))) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'end_date' => "Un Servicio {$this->report_frequency->getLabel()} con fecha final debe cubrir al menos {$minimumDays} días naturales.",
+        ]);
     }
 
     public function supervisorAssignments(): HasMany

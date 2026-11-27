@@ -278,7 +278,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     public function test_read_access_is_separate_from_new_operation_prerequisites(string $status, bool $operational): void
     {
         $user = $this->login();
-        $service = MaintenanceService::factory()->create(['status' => $status, 'start_date' => '2026-10-01', 'end_date' => '2026-10-02']);
+        $service = MaintenanceService::factory()->create(['status' => $status, 'start_date' => '2026-10-01', 'end_date' => '2026-10-07']);
         $assignment = $this->assign($user, $service);
         $this->assertTrue($user->can('view', $service));
         $this->assertSame($operational, $user->can('operate', [$service, 'maintenance.activity.create']));

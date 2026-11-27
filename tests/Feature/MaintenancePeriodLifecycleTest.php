@@ -8,6 +8,7 @@ use App\MaintenanceServiceStatus;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
+use App\Models\MaintenanceWorkProgram;
 use App\Models\User;
 use App\ReportFrequency;
 use Database\Seeders\RolePermissionSeeder;
@@ -129,25 +130,118 @@ class MaintenancePeriodLifecycleTest extends DatabaseTestCase
     {
         $actor = $this->manager();
         $service = $this->service();
-        $existing = $this->open($actor, $service, '2026-11-10', '2026-11-20')->refresh()->getAttributes();
+        $existing = MaintenancePeriod::factory()->for($service, 'service')->create([
+            'start_date' => '2026-11-10',
+            'end_date' => '2026-11-20',
+        ])->refresh()->getAttributes();
         $this->assertRejected(fn () => $this->open($actor, $service, $start, $end), 'dates');
         $this->assertSame($existing, MaintenancePeriod::sole()->getAttributes());
     }
 
-    public static function manualFrequencies(): array
-    {
-        return ['weekly' => [ReportFrequency::Weekly], 'monthly' => [ReportFrequency::Monthly], 'none' => [ReportFrequency::None]];
-    }
-
-    #[DataProvider('manualFrequencies')]
-    public function test_manual_periods_allow_one_day_gaps_and_variable_duration(ReportFrequency $frequency): void
+    public function test_none_preserves_manual_periods_with_gaps_and_variable_duration(): void
     {
         $actor = $this->manager('Jefe de supervisores');
-        $service = $this->service(['report_frequency' => $frequency, 'end_date' => '2026-12-31']);
+        $service = $this->service(['report_frequency' => ReportFrequency::None, 'end_date' => '2026-12-31']);
         $first = $this->open($actor, $service, '2026-11-05', '2026-11-05');
         $next = $this->open($actor, $service, '2026-12-01', '2026-12-31');
         $this->assertNotSame($first->id, $next->id);
         $this->assertSame(2, $service->periods()->count());
+    }
+
+    public function test_weekly_periods_require_complete_cycles_and_allow_only_the_final_partial_period(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['report_frequency' => ReportFrequency::Weekly, 'end_date' => '2026-11-17']);
+
+        $first = $this->open($actor, $service, '2026-11-05', '2026-11-11');
+        $last = $this->open($actor, $service, '2026-11-12', '2026-11-17');
+
+        $this->assertSame('2026-11-11', $first->end_date->toDateString());
+        $this->assertSame('2026-11-12', $last->start_date->toDateString());
+        $this->assertSame('2026-11-17', $last->end_date->toDateString());
+    }
+
+    public function test_biweekly_periods_require_complete_cycles_and_allow_only_the_final_partial_period(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['report_frequency' => ReportFrequency::Biweekly, 'end_date' => '2026-12-01']);
+
+        $first = $this->open($actor, $service, '2026-11-05', '2026-11-19');
+        $last = $this->open($actor, $service, '2026-11-20', '2026-12-01');
+
+        $this->assertSame('2026-11-19', $first->end_date->toDateString());
+        $this->assertSame('2026-11-20', $last->start_date->toDateString());
+        $this->assertSame('2026-12-01', $last->end_date->toDateString());
+    }
+
+    public function test_monthly_periods_follow_the_service_anniversary_and_allow_the_final_partial_period(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['start_date' => '2026-05-15', 'end_date' => '2026-07-04', 'report_frequency' => ReportFrequency::Monthly]);
+
+        $first = $this->open($actor, $service, '2026-05-15', '2026-06-14');
+        $last = $this->open($actor, $service, '2026-06-15', '2026-07-04');
+
+        $this->assertSame('2026-06-14', $first->end_date->toDateString());
+        $this->assertSame('2026-06-15', $last->start_date->toDateString());
+        $this->assertSame('2026-07-04', $last->end_date->toDateString());
+    }
+
+    public static function invalidScheduledPeriods(): array
+    {
+        return [
+            'weekly short' => [ReportFrequency::Weekly, '2026-11-05', '2026-11-10', '2026-12-31', 'end_date'],
+            'weekly gap' => [ReportFrequency::Weekly, '2026-11-06', '2026-11-12', '2026-12-31', 'start_date'],
+            'monthly wrong anniversary' => [ReportFrequency::Monthly, '2026-11-05', '2026-12-03', '2026-12-31', 'end_date'],
+        ];
+    }
+
+    #[DataProvider('invalidScheduledPeriods')]
+    public function test_scheduled_periods_reject_incorrect_duration_or_continuity(
+        ReportFrequency $frequency,
+        string $start,
+        string $end,
+        string $serviceEnd,
+        string $field,
+    ): void {
+        $actor = $this->manager();
+        $service = $this->service(['report_frequency' => $frequency, 'end_date' => $serviceEnd]);
+
+        $this->assertRejected(fn () => $this->open($actor, $service, $start, $end), $field);
+        $this->assertDatabaseCount('maintenance_periods', 0);
+    }
+
+    public function test_open_uses_complete_cycles_for_a_service_without_an_end_date(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['report_frequency' => ReportFrequency::Weekly]);
+
+        $this->open($actor, $service, '2026-11-05', '2026-11-11');
+        $next = $this->open($actor, $service, '2026-11-12', '2026-11-18');
+
+        $this->assertSame('2026-11-18', $next->end_date->toDateString());
+    }
+
+    public function test_monthly_periods_reject_ambiguous_29_30_and_31_anniversaries(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['start_date' => '2026-01-31', 'report_frequency' => ReportFrequency::Monthly]);
+
+        $this->assertRejected(fn () => $this->open($actor, $service, '2026-01-31', '2026-02-27'), 'start_date');
+        $this->assertDatabaseCount('maintenance_periods', 0);
+    }
+
+    public function test_opening_periods_preserves_the_existing_service_and_work_program(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['end_date' => '2026-11-25']);
+        $program = MaintenanceWorkProgram::query()->create(['maintenance_service_id' => $service->id]);
+
+        $this->open($actor, $service, '2026-11-05', '2026-11-11');
+
+        $this->assertModelExists($service);
+        $this->assertModelExists($program);
+        $this->assertSame($service->id, $program->fresh()->maintenance_service_id);
     }
 
     public function test_different_services_can_have_identical_dates(): void
@@ -178,8 +272,7 @@ class MaintenancePeriodLifecycleTest extends DatabaseTestCase
             'wrong anchor' => ['2026-11-06', '2026-11-20', false, null, 'start_date'],
             'skip first' => ['2026-11-20', '2026-12-04', false, null, 'start_date'],
             'gap' => ['2026-12-05', '2026-12-19', true, null, 'start_date'],
-            'partial beyond service' => ['2026-11-20', '2026-12-04', true, '2026-11-30', 'dates'],
-            'short last partial' => ['2026-11-20', '2026-11-30', true, '2026-11-30', 'end_date'],
+            'partial must end with service' => ['2026-11-20', '2026-11-29', true, '2026-11-30', 'end_date'],
         ];
     }
 

@@ -79,22 +79,49 @@ class MaintenanceServiceTest extends DatabaseTestCase
         $this->assertDatabaseCount('maintenance_services', 0);
     }
 
-    /** @return array<string, array{?string}> */
+    /** @return array<string, array{?string, ReportFrequency}> */
     public static function validEnds(): array
     {
-        return ['open' => [null], 'one day' => ['2026-11-05'], 'later' => ['2026-12-19']];
+        return [
+            'open weekly' => [null, ReportFrequency::Weekly],
+            'one day none' => ['2026-11-05', ReportFrequency::None],
+            'later weekly' => ['2026-12-19', ReportFrequency::Weekly],
+        ];
     }
 
     #[DataProvider('validEnds')]
-    public function test_accepts_valid_date_boundaries_and_maximum_lengths(?string $end): void
+    public function test_accepts_valid_date_boundaries_and_maximum_lengths(?string $end, ReportFrequency $frequency): void
     {
         $service = MaintenanceService::factory()->create([
-            'name' => str_repeat('a', 150), 'order_number' => str_repeat('b', 80), 'end_date' => $end,
+            'name' => str_repeat('a', 150), 'order_number' => str_repeat('b', 80), 'end_date' => $end, 'report_frequency' => $frequency,
         ])->refresh();
 
         $this->assertSame($end, $service->end_date?->toDateString());
         $this->assertSame(150, strlen($service->name));
         $this->assertSame(80, strlen($service->order_number));
+    }
+
+    public static function shortInitialDurations(): array
+    {
+        return [
+            'weekly' => [ReportFrequency::Weekly, '2026-11-10'],
+            'biweekly' => [ReportFrequency::Biweekly, '2026-11-18'],
+        ];
+    }
+
+    #[DataProvider('shortInitialDurations')]
+    public function test_rejects_new_weekly_and_biweekly_services_shorter_than_their_first_period(ReportFrequency $frequency, string $endDate): void
+    {
+        $service = MaintenanceService::factory()->make(['report_frequency' => $frequency, 'end_date' => $endDate]);
+
+        try {
+            $service->save();
+            $this->fail('Short service was saved.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('end_date', $exception->errors());
+        }
+
+        $this->assertDatabaseCount('maintenance_services', 0);
     }
 
     public function test_rejects_incoherent_dates_on_edit_without_changing_stored_dates(): void

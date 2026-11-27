@@ -83,26 +83,62 @@ class MaintenancePeriodLifecycle
     {
         if (($service->start_date !== null && $start->lt($service->start_date))
             || ($service->end_date !== null && $end->gt($service->end_date))) {
-            throw ValidationException::withMessages(['dates' => 'El periodo debe estar dentro de la vigencia del Servicio; el último corte parcial no está habilitado.']);
+            throw ValidationException::withMessages(['dates' => 'El periodo debe estar dentro de la vigencia del Servicio.']);
         }
 
-        if ($service->periods()->whereDate('start_date', '<=', $end->toDateString())->whereDate('end_date', '>=', $start->toDateString())->exists()) {
+        if ($service->periods()->lockForUpdate()
+            ->whereDate('start_date', '<=', $end->toDateString())
+            ->whereDate('end_date', '>=', $start->toDateString())
+            ->exists()) {
             throw ValidationException::withMessages(['dates' => 'El periodo se solapa con un periodo existente del Servicio.']);
         }
 
-        if ($service->report_frequency !== ReportFrequency::Biweekly) {
+        $periods = $service->periods()->lockForUpdate()->orderBy('start_date')->orderBy('id')->get();
+
+        if ($service->report_frequency === ReportFrequency::None) {
             return;
         }
 
-        if (! $end->equalTo($start->addDays(14))) {
-            throw ValidationException::withMessages(['end_date' => 'La quincena debe tener exactamente 15 días naturales inclusivos.']);
+        $expectedStart = $periods->last()?->end_date->copy()->addDay() ?? $service->start_date;
+        if ($expectedStart === null || ! $start->equalTo($expectedStart)) {
+            throw ValidationException::withMessages(['start_date' => 'El periodo debe continuar desde el fin del corte anterior o iniciar con el Servicio, sin huecos.']);
         }
 
-        $previous = $service->periods()->orderByDesc('end_date')->first();
-        $expected = $previous?->end_date->copy()->addDay() ?? $service->start_date;
-        if ($expected === null || ! $start->equalTo($expected)
-            || $service->start_date === null || ((int) $service->start_date->diffInDays($start)) % 15 !== 0) {
-            throw ValidationException::withMessages(['start_date' => 'La quincena debe continuar la secuencia anclada al inicio del Servicio, sin huecos.']);
+        $fullEnd = $this->fullPeriodEnd($service, $periods->count());
+        if ($service->end_date !== null && $service->end_date->lt($fullEnd)) {
+            if ($end->equalTo($service->end_date)) {
+                return;
+            }
+
+            throw ValidationException::withMessages(['end_date' => 'El último periodo parcial debe terminar exactamente en la fecha final del Servicio.']);
         }
+
+        if (! $end->equalTo($fullEnd)) {
+            throw ValidationException::withMessages(['end_date' => 'El periodo debe cubrir la duración completa definida por la periodicidad del Servicio.']);
+        }
+    }
+
+    private function fullPeriodEnd(MaintenanceService $service, int $sequence): CarbonImmutable
+    {
+        $start = CarbonImmutable::instance($service->start_date);
+
+        return match ($service->report_frequency) {
+            ReportFrequency::Weekly => $start->addDays(($sequence + 1) * 7)->subDay(),
+            ReportFrequency::Biweekly => $start->addDays(($sequence + 1) * 15)->subDay(),
+            ReportFrequency::Monthly => $this->monthlyPeriodEnd($start, $sequence),
+            ReportFrequency::None => throw new LogicException('Los Servicios sin reporte no calculan cortes automáticos.'),
+        };
+    }
+
+    private function monthlyPeriodEnd(CarbonImmutable $serviceStart, int $sequence): CarbonImmutable
+    {
+        $nextAnniversary = $serviceStart->addMonthsNoOverflow($sequence + 1);
+        if ($nextAnniversary->day !== $serviceStart->day) {
+            throw ValidationException::withMessages([
+                'start_date' => 'La regla mensual para Servicios iniciados los días 29, 30 o 31 requiere una decisión operativa antes de abrir periodos.',
+            ]);
+        }
+
+        return $nextAnniversary->subDay();
     }
 }

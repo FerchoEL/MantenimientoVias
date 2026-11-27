@@ -168,16 +168,21 @@ class MaintenanceServiceResourceTest extends DatabaseTestCase
         $this->assertDatabaseCount('maintenance_services', 0);
     }
 
-    public function test_accepts_optional_order_one_day_and_all_frequency_options(): void
+    public function test_accepts_optional_order_for_none_and_complete_initial_periods_for_scheduled_frequencies(): void
     {
         $this->login();
         $plant = Plant::factory()->create();
-        foreach (ReportFrequency::cases() as $frequency) {
+        foreach ([
+            [ReportFrequency::None, '2026-11-05'],
+            [ReportFrequency::Weekly, '2026-11-11'],
+            [ReportFrequency::Biweekly, '2026-11-19'],
+            [ReportFrequency::Monthly, '2026-11-05'],
+        ] as [$frequency, $endDate]) {
             Livewire::test(CreateMaintenanceService::class)->fillForm(array_replace($this->input($plant), [
-                'order_number' => null, 'end_date' => '2026-11-05', 'report_frequency' => $frequency->value,
+                'order_number' => null, 'end_date' => $endDate, 'report_frequency' => $frequency->value,
             ]))->call('create')->assertHasNoFormErrors();
         }
-        $this->assertSame(4, MaintenanceService::query()->whereNull('order_number')->whereDate('end_date', '2026-11-05')->count());
+        $this->assertSame(4, MaintenanceService::query()->whereNull('order_number')->count());
     }
 
     public function test_historical_edit_preserves_owner_and_status_despite_injected_fields(): void

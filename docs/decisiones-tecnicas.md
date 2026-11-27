@@ -767,3 +767,17 @@ Periodo y almacenamiento oficial quedan fuera de alcance.
 ## MV-040 — base de actividades operativas — 2026-11-23
 
 Se implementa la estructura técnica propuesta en MV-039: actividad principal, avances diarios y eventos inmutables. La partida de programa permanece opcional; la actividad conserva snapshot, revisión y cantidad de referencia sin modificar planeación. Se usan FKs restrictivas e índices para Servicio, partida, actividad, Periodo y fecha. Los valores técnicos iniciales programmed y pending permiten persistencia, pero no aprueban orígenes, estados ni transiciones. Persisten como pendientes la sobre-ejecución, correcciones, ubicación obligatoria, evidencias, actividades no programadas y reglas de captura por estado de Periodo.
+
+## AUD-002 — periodicidad y continuidad de Periodos — 2026-11-27
+
+**Responsable funcional:** Dirección, mediante la solicitud «AUD-002 — Ajuste mínimo de periodicidad sin ampliar el MVP». **Estatus:** aprobado e implementado. Sustituye únicamente la flexibilidad manual que MV-030 mantenía para `weekly` y `monthly`; `none` no cambia.
+
+- La frecuencia define la duración del corte, no la duración total contractual: semanal son 7 días naturales consecutivos, quincenal 15 y mensual un mes aniversario anclado al inicio del Servicio.
+- El primer Periodo inicia exactamente en `MaintenanceService.start_date`; cada siguiente comienza el día posterior al anterior. No se permiten huecos ni solapamientos. La aplicación no genera Periodos: la apertura sigue siendo una operación manual autorizada.
+- Con `end_date`, cada corte debe ser completo salvo el último: sólo puede ser parcial si termina exactamente en la fecha final del Servicio. Sin fecha final sólo se admiten ciclos completos.
+- Al crear o cambiar fechas/frecuencia de un Servicio, semanal no puede durar inicialmente menos de 7 días ni quincenal menos de 15. La restricción no revalida retrospectivamente Servicios existentes cuando se editen campos ajenos a esas tres propiedades.
+- `none` conserva la apertura manual y sus duraciones/huecos actuales, por instrucción expresa de no modificarlo todavía.
+
+**Días 29, 30 y 31:** el mes aniversario no define qué hacer cuando el mes destino no contiene el día ancla. No se inventa una regla: la apertura mensual se rechaza en ese caso hasta aprobación operativa. La propuesta técnica más simple es usar el último día natural del mes destino y conservar el ancla original para el siguiente cálculo; requiere aprobación antes de implementarse.
+
+Impacto: `MaintenancePeriodLifecycle` aplica la secuencia bajo los locks/transacciones existentes; `MaintenanceService` y su formulario Filament impiden el primer ciclo semanal/quincenal insuficiente. No se alteran tablas, migraciones, permisos, actividades, inventario, reportes ni MV-040.

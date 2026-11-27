@@ -5,6 +5,7 @@ namespace App\Filament\Resources\MaintenanceServices\Schemas;
 use App\Models\Client;
 use App\Models\MaintenanceService;
 use App\ReportFrequency;
+use Carbon\CarbonImmutable;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -39,12 +40,34 @@ class MaintenanceServiceForm
             TextInput::make('name')->label('Nombre del Servicio')->required()->maxLength(150),
             TextInput::make('order_number')->label('Pedido o contrato')->maxLength(80)->nullable(),
             DatePicker::make('start_date')->label('Fecha de inicio')->required(),
-            DatePicker::make('end_date')->label('Fecha de terminación')->nullable()->afterOrEqual('start_date'),
+            DatePicker::make('end_date')->label('Fecha de terminación')->nullable()->afterOrEqual('start_date')
+                ->rules(fn (Get $get): array => self::minimumDurationRules($get)),
             Select::make('report_frequency')->label('Periodicidad')->options(ReportFrequency::class)
                 ->required()->rules([Rule::enum(ReportFrequency::class)]),
             TextEntry::make('status_display')->label('Estado')
                 ->state(fn (?MaintenanceService $record): string => $record?->status->getLabel() ?? 'Planeado'),
             Textarea::make('notes')->label('Observaciones')->nullable()->columnSpanFull(),
         ]);
+    }
+
+    /** @return array<int, mixed> */
+    private static function minimumDurationRules(Get $get): array
+    {
+        $frequencyState = $get('report_frequency');
+        $frequency = $frequencyState instanceof ReportFrequency
+            ? $frequencyState
+            : ReportFrequency::tryFrom((string) $frequencyState);
+        $startDate = $get('start_date');
+        $minimumDays = match ($frequency) {
+            ReportFrequency::Weekly => 7,
+            ReportFrequency::Biweekly => 15,
+            default => null,
+        };
+
+        if ($minimumDays === null || blank($startDate)) {
+            return [];
+        }
+
+        return [Rule::date()->afterOrEqual(CarbonImmutable::parse($startDate)->addDays($minimumDays - 1))];
     }
 }

@@ -1946,3 +1946,39 @@ Las garantías Partida–Servicio y Avance–Periodo–Servicio no son FKs compu
 se validan en los modelos y deberán revalidarse de forma transaccional al capturar.
 Pruebas dirigidas: 4 pruebas, 14 aserciones aprobadas. Pint y `git diff --check`
 aprobaron. No se ejecutó una operación sobre MariaDB operativa.
+
+## AUD-002 — ajuste mínimo de periodicidad — 2026-11-27
+
+**Estado: terminado y verificado en SQLite aislada.** Dirección aprobó sustituir la
+flexibilidad manual de `weekly` y `monthly` de MV-030 para que los cortes agrupen
+la captura diaria de forma continua. No se generaron Periodos automáticamente ni
+se modificaron `none`, tablas, migraciones, permisos, inventario, reportes, folios
+ni MV-040.
+
+`MaintenancePeriodLifecycle` conserva la transacción y el bloqueo de Servicio. El
+primer Periodo debe iniciar en el Servicio; semanal dura 7 días, quincenal 15 y
+mensual llega al aniversario. Cada siguiente corte comienza al día siguiente del
+anterior. Con fecha final, sólo el último puede ser parcial y debe terminar
+exactamente en esa fecha. Sin fecha final sólo se aceptan ciclos completos. El
+modelo y el formulario Filament rechazan Servicios semanales/quincenales nuevos
+con una vigencia inicial menor a 7/15 días, sin revalidar cambios no relacionados
+de Servicios históricos.
+
+La regla mensual de anclas 29, 30 o 31 sigue pendiente: si el mes destino no
+contiene ese día, la apertura se rechaza en vez de inventar una regla. Se propuso
+usar el último día natural del mes destino, manteniendo el ancla original para
+los cálculos siguientes; requiere aprobación operativa.
+
+Pruebas añadidas/actualizadas: ciclos completos y parciales final semanal y
+quincenal, aniversario mensual, continuidad, huecos/solapamientos, vigencia,
+Servicio abierto, independencia, preservación de cabecera de programa, `none` sin
+cambio y rechazo de anclas mensuales ambiguas. Resultado dirigido:
+`MaintenancePeriodLifecycleTest`, `MaintenanceServiceTest` y
+`MaintenanceServiceResourceTest`: **125 pruebas, 510 aserciones**, aprobadas.
+Regresión de alcance de Servicio: **28 pruebas, 147 aserciones**, aprobadas.
+Suite completa: **430 aprobadas, 8 omitidas, 2,417 aserciones**, sin fallos.
+
+No se ejecutaron migraciones, seeders, pruebas contra MariaDB operativa, cambios
+de datos, GCS, commit ni push. Pendientes para captura diaria: aprobar la regla
+29/30/31 y mantener la futura frontera transaccional de MV-041 para validar
+Servicio, Periodo, estado y actor al persistir avances.
