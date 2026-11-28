@@ -15,6 +15,7 @@ class ViewMaintenanceService extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            MaintenanceServiceResource::activitiesCaptureAction(),
             MaintenanceServiceResource::workProgramAction(),
             MaintenanceServiceResource::workProgramSamplePdfAction(),
             MaintenanceServiceResource::workProgramHistoryPdfAction(),

@@ -40,6 +40,14 @@ class MaintenanceServiceResource extends Resource
 
     protected static ?string $pluralModelLabel = 'Servicios de mantenimiento';
 
+    public static function getNavigationLabel(): string
+    {
+        return auth()->user()?->hasRole('Supervisor', 'web')
+            && ! auth()->user()?->hasRole(['Administrador', 'Jefe de supervisores'], 'web')
+            ? 'Mis servicios'
+            : parent::getNavigationLabel();
+    }
+
     public static function getEloquentQuery(): Builder
     {
         return parent::getEloquentQuery()->visibleTo(auth()->user())->with('plant.client');
@@ -110,6 +118,19 @@ class MaintenanceServiceResource extends Resource
     public static function getWorkProgramUrl(MaintenanceService $record): string
     {
         return static::getUrl('view', ['record' => $record, 'relation' => 'programa']);
+    }
+
+    public static function getActivitiesUrl(MaintenanceService $record): string
+    {
+        return static::getUrl('view', ['record' => $record, 'relation' => 'actividades']);
+    }
+
+    public static function activitiesCaptureAction(): Action
+    {
+        return Action::make('captureActivities')
+            ->label('Capturar actividades')
+            ->icon(Heroicon::OutlinedPencilSquare)
+            ->url(fn (MaintenanceService $record): string => static::getActivitiesUrl($record));
     }
 
     public static function workProgramAction(): Action

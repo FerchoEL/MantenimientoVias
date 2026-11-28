@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource;
+use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
 use App\MaintenanceActivityCapture;
@@ -287,5 +289,50 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $manager->assertCanSeeTableRecords([$service->activities()->sole()])
             ->assertSee('Vía principal')
             ->assertSee('Tramo A');
+    }
+
+    public function test_assigned_supervisor_uses_its_operational_service_screen_to_capture_an_activity(): void
+    {
+        $actor = $this->actor('Supervisor');
+        $this->actingAs($actor);
+        $service = $this->service();
+        $plannedService = $this->service(['status' => MaintenanceServiceStatus::Planned]);
+        $foreignService = $this->service();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($plannedService, 'service')->create();
+        $track = Track::factory()->for($service->plant)->create(['name' => 'Vía operativa']);
+        $section = TrackSection::factory()->for($track)->create(['name' => 'Tramo operativo']);
+        $item = $this->item($service, attributes: ['track_section_id' => $section->id]);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+
+        $this->assertSame('Mis servicios', MaintenanceServiceResource::getNavigationLabel());
+        Livewire::test(ListMaintenanceServices::class)
+            ->assertCanSeeTableRecords([$service, $plannedService])
+            ->assertCanNotSeeTableRecords([$foreignService])
+            ->assertTableActionVisible('captureActivities', $service)
+            ->assertTableActionHasUrl('captureActivities', MaintenanceServiceResource::getActivitiesUrl($service), $service);
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+            ->assertActionVisible('captureActivities')
+            ->assertActionHasUrl('captureActivities', MaintenanceServiceResource::getActivitiesUrl($service));
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
+            ->call('mountAction', 'create', [], ['table' => true])
+            ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
+            ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)
+            ->assertSet('mountedActions.0.data.maintenance_activity_suboption_id', $item->maintenance_activity_suboption_id)
+            ->assertSet('mountedActions.0.data.maintenance_unit_id', $item->maintenance_unit_id)
+            ->assertSet('mountedActions.0.data.selected_track_id', $track->id)
+            ->assertSet('mountedActions.0.data.track_section_id', $section->id)
+            ->assertSet('mountedActions.0.data.responsible_id', $actor->id)
+            ->set('mountedActions.0.data.execution_date', '2026-11-05')
+            ->set('mountedActions.0.data.quantity', '4.50')
+            ->callMountedAction()
+            ->assertHasNoFormErrors()
+            ->assertCanSeeTableRecords([$service->activities()->sole()])
+            ->assertSee('Vía operativa')
+            ->assertSee('Tramo operativo');
+
+        $this->assertSame(1, $service->activities()->count());
+        $this->assertSame(1, $service->activities()->sole()->progresses()->count());
+        $this->assertSame(1, $service->activities()->sole()->events()->count());
     }
 }

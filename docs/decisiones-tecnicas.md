@@ -803,3 +803,29 @@ La captura diaria es independiente de la administración del Programa: éste es 
 Responsable funcional: usuario responsable del proyecto. Cada captura diaria debe asociarse obligatoriamente con una Vía y su Tramo, o con un Cambio de vía. No se permite la captura general ni sin ubicación. El selector de Vía filtra los Tramos y, al elegir un Tramo, éste es la única referencia persistida: la Vía se usa sólo para filtrar, por lo que no se guardan Vía y Tramo simultáneamente.
 
 La capa de servidor vuelve a validar actividad, estado activo y pertenencia a la Planta para Vía, Tramo y Cambio; rechaza referencias de otra Planta y combinaciones de ubicaciones. La ubicación de una partida programada se precarga, pero el operador puede elegir una ubicación real válida distinta sin alterar la partida ni su snapshot. No se agregan tablas, relaciones múltiples, permisos, inventario, evidencias ni reporte.
+
+## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
+
+La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el
+formulario/servicio de captura de MV-041 y MV-042; no crea un panel, ruta de
+escritura, modelo ni permiso nuevo. Para un Supervisor sin rol administrativo se
+presenta como «Mis servicios» y sólo muestra Servicios activos, de Cliente activo
+y con asignación vigente. El Programa se consulta en modo de sólo lectura y la
+captura se abre desde el Servicio autorizado.
+
+La acción «Guardar y agregar otra» conserva Servicio, fecha y responsable; limpia
+actividad, cantidad, ubicación y observaciones. El listado operativo muestra la
+fecha y cantidad del avance, unidad, Vía/Cambio, Tramo, responsable y notas. La
+autorización se revalida en servidor mediante las Policies y la misma operación
+transaccional existente. Este ajuste complementa la UI de MV-041/MV-042 y no
+altera el modelo de datos, el Gantt, Periodos, Programa, inventario, evidencias ni
+reportes.
+
+### FIX-MV-041-S — visibilidad histórica — 2026-11-27
+
+«Mis servicios» conserva el scope `visibleTo()` como única restricción de consulta
+del Supervisor: permiso y asignación vigente. No filtra por estado del Servicio ni
+actividad del Cliente, pues la lectura histórica ya autorizada debe permanecer
+disponible. La elegibilidad para registrar actividad se mantiene separada en la
+Policy `operate()` y `acceptsNewOperations()`, que exigen Servicio y Cliente
+activos. No cambian permisos, Policies, datos ni el formulario de captura.

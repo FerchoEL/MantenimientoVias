@@ -5,6 +5,8 @@ namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 use App\MaintenanceActivityCapture;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
+use App\Models\MaintenanceActivityProgress;
+use App\Models\MaintenanceActivitySuboption;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceUnit;
 use App\Models\MaintenanceWorkProgramItem;
@@ -12,6 +14,7 @@ use App\Models\Track;
 use App\Models\TrackSection;
 use App\Models\TrackSwitch;
 use App\Models\User;
+use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\Select;
@@ -56,9 +59,18 @@ class ActivitiesRelationManager extends RelationManager
                     $set('track_section_id', $item?->track_section_id);
                     $set('track_switch_id', $item?->track_switch_id);
                 }),
-            Select::make('maintenance_activity_concept_id')->label('Concepto no programado')->searchable()
-                ->options(fn (): array => MaintenanceActivityConcept::query()->activeOrdered()->get()->mapWithKeys(fn ($concept): array => [$concept->id => trim(($concept->code ? $concept->code.' — ' : '').$concept->name)])->all()),
-            Select::make('maintenance_unit_id')->label('Unidad')->searchable()->options(fn (): array => MaintenanceUnit::query()->activeOrdered()->get()->mapWithKeys(fn ($unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
+            Select::make('maintenance_activity_concept_id')->label('Concepto no programado')->searchable()->live()
+                ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
+                ->options(fn (): array => MaintenanceActivityConcept::query()->activeOrdered()->get()->mapWithKeys(fn ($concept): array => [$concept->id => trim(($concept->code ? $concept->code.' — ' : '').$concept->name)])->all())
+                ->afterStateUpdated(function (Set $set, mixed $state): void {
+                    $set('maintenance_activity_suboption_id', null);
+                    $concept = MaintenanceActivityConcept::query()->find($state);
+                    $set('maintenance_unit_id', $concept?->unit?->active ? $concept->maintenance_unit_id : null);
+                }),
+            Select::make('maintenance_activity_suboption_id')->label('Subopción')->searchable()
+                ->options(fn (Get $get): array => MaintenanceActivitySuboption::query()->where('maintenance_activity_concept_id', $get('maintenance_activity_concept_id'))->where('active', true)->orderBy('name')->pluck('name', 'id')->all()),
+            Select::make('maintenance_unit_id')->label('Unidad')->searchable()->required()
+                ->options(fn (): array => MaintenanceUnit::query()->activeOrdered()->get()->mapWithKeys(fn ($unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
             TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
             Select::make('location_type')->label('Ubicación del trabajo')->options(['track' => 'Vía', 'switch' => 'Cambio de vía'])->required()->live()
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
@@ -86,25 +98,30 @@ class ActivitiesRelationManager extends RelationManager
                 }),
             Select::make('track_switch_id')->label('Cambio de vía')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'switch')->visible(fn (Get $get): bool => $get('location_type') === 'switch')
                 ->options(fn (): array => TrackSwitch::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all()),
-            Select::make('responsible_id')->label('Responsable')->required()->searchable()->options(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all()),
+            Select::make('responsible_id')->label('Responsable')->required()->default(fn (): ?int => auth()->id())->searchable()->options(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all()),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
         ]);
     }
 
     public function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses', 'track', 'section.track', 'trackSwitch']))
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses', 'track', 'section.track', 'trackSwitch'])
+            ->orderByDesc(MaintenanceActivityProgress::query()->select('execution_date')->whereColumn('maintenance_activity_id', 'maintenance_activities.id')->limit(1)))
             ->columns([
                 TextColumn::make('execution_date')->label('Fecha')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->execution_date?->format('d/m/Y')),
                 TextColumn::make('concept_name')->label('Concepto')->searchable()->wrap(), TextColumn::make('suboption_name')->label('Subopción'),
                 TextColumn::make('responsible.name')->label('Responsable'), TextColumn::make('status')->label('Estado')->badge(),
                 TextColumn::make('quantity')->label('Cantidad realizada')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
-                TextColumn::make('location')->label('Ubicación')->state(fn (MaintenanceActivity $record): string => $record->track?->name
-                    ?? ($record->section ? $record->section->track->name.' / '.$record->section->name : null)
+                TextColumn::make('location')->label('Vía/Cambio')->state(fn (MaintenanceActivity $record): string => $record->track?->name
+                    ?? $record->section?->track->name
                     ?? $record->trackSwitch?->name
                     ?? 'Sin ubicación histórica'),
+                TextColumn::make('section')->label('Tramo')->state(fn (MaintenanceActivity $record): ?string => $record->section?->name),
+                TextColumn::make('notes')->label('Observaciones')->wrap()->toggleable(),
             ])->headerActions([
-                CreateAction::make()->label('Registrar actividad diaria')->modalSubmitActionLabel('Guardar actividad')->createAnother(false)
+                CreateAction::make()->label('Registrar actividad diaria')->modalSubmitActionLabel('Guardar actividad')->createAnother(true)
+                    ->createAnotherAction(fn (Action $action): Action => $action->label('Guardar y agregar otra'))
+                    ->preserveFormDataWhenCreatingAnother(['execution_date', 'responsible_id'])
                     ->authorize(fn (): bool => auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false)
                     ->using(function (array $data): MaintenanceActivity {
                         try {

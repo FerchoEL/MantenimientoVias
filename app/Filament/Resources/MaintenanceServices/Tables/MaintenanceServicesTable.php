@@ -18,11 +18,14 @@ class MaintenanceServicesTable
 {
     public static function configure(Table $table): Table
     {
+        $isOperationalSupervisor = auth()->user()?->hasRole('Supervisor', 'web')
+            && ! auth()->user()?->hasRole(['Administrador', 'Jefe de supervisores'], 'web');
+
         return $table->columns([
             TextColumn::make('plant.client.name')->label('Cliente'),
             TextColumn::make('plant.name')->label('Planta'),
             TextColumn::make('name')->label('Nombre del Servicio')->searchable(),
-            TextColumn::make('order_number')->label('Pedido o contrato')->searchable(),
+            TextColumn::make('order_number')->label('Pedido o contrato')->searchable()->visible(! $isOperationalSupervisor),
             TextColumn::make('start_date')->label('Fecha inicial')->date('d/m/Y')->sortable(),
             TextColumn::make('end_date')->label('Fecha final')->date('d/m/Y'),
             TextColumn::make('report_frequency')->label('Periodicidad'),
@@ -42,11 +45,14 @@ class MaintenanceServicesTable
             SelectFilter::make('report_frequency')->label('Periodicidad')->options(ReportFrequency::class),
             SelectFilter::make('status')->label('Estado')->options(MaintenanceServiceStatus::class),
         ])->recordActions(array_merge(
-            [Action::make('view')->label('Consultar Servicio')
-                ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])),
-                MaintenanceServiceResource::workProgramAction(),
-                EditAction::make()->label('Editar Servicio')],
-            MaintenanceServiceResource::statusActions(),
+            $isOperationalSupervisor
+                ? [MaintenanceServiceResource::activitiesCaptureAction(), Action::make('view')->label('Ver servicio')
+                    ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])), MaintenanceServiceResource::workProgramAction()]
+                : [Action::make('view')->label('Consultar Servicio')
+                    ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])),
+                    MaintenanceServiceResource::workProgramAction(),
+                    EditAction::make()->label('Editar Servicio')],
+            $isOperationalSupervisor ? [] : MaintenanceServiceResource::statusActions(),
         ))
             ->recordUrl(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record]))
             ->emptyStateHeading('No hay Servicios disponibles')

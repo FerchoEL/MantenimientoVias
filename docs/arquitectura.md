@@ -134,3 +134,14 @@ La ejecución no reutiliza partidas de programa: una actividad operativa conserv
 ## MV-041-R — separación de planificación y captura diaria
 
 El Programa permanece como consulta de planificación; la captura diaria ocurre en el Servicio asignado y registra el trabajo realmente realizado. La futura acción única resolverá el Periodo por fecha, creará/reutilizará la actividad lógica sin agrupar trabajos distintos automáticamente y guardará el avance diario. No cambia la arquitectura física ni concede al Supervisor edición de partidas o revisiones.
+
+## MV-041-S — interfaz operativa del Supervisor
+
+La navegación operativa utiliza el Resource Filament de Servicios existente:
+«Mis servicios» aplica el scope de asignación vigente y el filtro adicional de
+Servicio/Cliente activos; las Policies siguen siendo la frontera de acceso de la
+página, acciones y peticiones Livewire. El mismo `ActivitiesRelationManager` abre
+la captura y consulta el historial, mientras que `WorkProgramItemsRelationManager`
+permanece de sólo lectura para Supervisor. La escritura se delega sin duplicación a
+`MaintenanceActivityCapture`, por lo que conserva su transacción, bloqueos,
+autorización y creación de actividad, avance y evento.

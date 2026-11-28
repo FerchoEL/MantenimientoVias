@@ -2016,6 +2016,32 @@ La captura diaria crea exactamente una actividad lógica nueva, un avance y un e
 
 La captura informa de forma visible cuando la fecha no pertenece a un Periodo abierto; no abre Periodos automáticamente. El listado usa fecha y cantidad ejecutadas del avance, no fecha de creación ni cantidad planeada. El Supervisor accede por sus Servicios autorizados —el scope y la Policy existentes restringen la lista a asignaciones vigentes— y reutiliza el mismo formulario. No existe persistencia de evidencias aún; su vínculo se implementará en la actividad específica de evidencias.
 
+### MV-041-S — interfaz operativa para Supervisores — 2026-11-27
+
+**Estado: implementado y verificado en SQLite aislada.** El panel existente muestra
+«Mis servicios» a Supervisores sin rol administrativo, limitado en servidor a sus
+asignaciones vigentes sobre Servicios y Clientes activos. Desde cada Servicio puede
+consultar el Programa sin editarlo y abrir la captura diaria; el formulario
+reutiliza MV-041/MV-042, precarga partida/concepto/subopción/unidad/ubicación,
+propone al actor como responsable y conserva fecha/responsable al guardar otra
+captura. El historial presenta fecha, actividad, cantidad/unidad, Vía/Cambio,
+Tramo, responsable y observaciones.
+
+La prueba de integración Filament cubre navegación, aislamiento de Servicio ajeno,
+URL contextual, precarga y guardado de una actividad con avance y evento.
+No se crearon tablas, migraciones, modelos, paneles, permisos, rutas de escritura,
+Periodos, inventario, evidencias ni reportes; tampoco se modificó el Gantt.
+
+### FIX-MV-041-S — corrección de visibilidad — 2026-11-27
+
+Se retiró el filtro visual que ocultaba al Supervisor Servicios `planned`,
+terminados o con Cliente inactivo pese a una asignación vigente autorizada. La
+consulta vuelve a reutilizar `visibleTo()` y conserva el historial; la captura no
+se habilita por esta lectura, ya que la Policy de operación sigue exigiendo Servicio
+y Cliente activos. `MaintenanceServiceSimultaneityTest` cubre los conjuntos
+compartidos, filtros, vigencias y transiciones terminales que motivaron la
+corrección. No se cambiaron datos, migraciones, permisos, Policies ni alcance.
+
 ## MV-042 — ubicación real en captura diaria — 2026-11-27
 
 **Estado: implementado y verificado mediante pruebas dirigidas en SQLite aislada.** El formulario de Actividades incorpora «Ubicación del trabajo»: Vía o Cambio de vía. Toda actividad diaria debe asociarse obligatoriamente con una Vía y su Tramo, o con un Cambio de vía; no se permite la captura general ni sin ubicación. Vía filtra sus Tramos activos; Cambio sólo muestra los activos de la Planta del Servicio. El cambio de tipo limpia referencias incompatibles y la selección de una partida precarga su ubicación. Para un Tramo se persiste sólo el Tramo —su Vía se obtiene por la relación existente—, con lo que se conserva el límite de una ubicación estructurada.

@@ -92,7 +92,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     public function test_multiple_services_clients_and_supervisors_do_not_duplicate_or_expand_scope(): void
     {
         $user = $this->login();
-        $services = MaintenanceService::factory()->count(2)->create();
+        $services = MaintenanceService::factory()->count(2)->create(['status' => MaintenanceServiceStatus::Active]);
         $otherSupervisor = User::factory()->create();
         $otherSupervisor->assignRole('Supervisor');
         foreach ($services as $service) {
@@ -117,7 +117,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
         $otherUser = User::factory()->create();
         $otherUser->assignRole('Supervisor');
         $service = MaintenanceService::factory()->create();
-        $otherService = MaintenanceService::factory()->create();
+        $otherService = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Active]);
         $this->assign($user, $service, ['end_date' => '2026-11-09']);
         $this->assign($user, $service, ['start_date' => '2026-11-11']);
         $this->assign($user, $service, ['active' => false]);
@@ -176,7 +176,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     {
         $user = $this->login();
         $user->givePermissionTo('maintenance.service.manage');
-        $service = MaintenanceService::factory()->create();
+        $service = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Active]);
         $assignment = $this->assign($user, $service);
         foreach (['update', 'delete', 'restore', 'forceDelete'] as $ability) {
             $this->assertFalse($user->can($ability, $service));
@@ -188,12 +188,12 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
         Livewire::test(EditMaintenanceService::class, ['record' => $service->id])->assertForbidden();
         Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])->assertActionHidden('edit');
         Livewire::test(ListMaintenanceServices::class)
-            ->assertActionHidden('create')->assertTableActionHidden('edit', $service)
-            ->assertTableActionHidden('startService', $service)
+            ->assertActionHidden('create')->assertTableActionDoesNotExist('edit')
+            ->assertTableActionDoesNotExist('startService')
             ->call('mountAction', 'startService', [], ['table' => true, 'recordKey' => $service->id])
             ->call('callMountedAction');
 
-        $this->assertSame(MaintenanceServiceStatus::Planned, $service->fresh()->status);
+        $this->assertSame(MaintenanceServiceStatus::Active, $service->fresh()->status);
         $this->assertTrue($assignment->fresh()->active);
         $this->assertDatabaseCount('maintenance_service_supervisors', 1);
     }
@@ -201,7 +201,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     public function test_global_search_filters_and_tampered_identifiers_do_not_reveal_foreign_data(): void
     {
         $user = $this->login();
-        $service = MaintenanceService::factory()->create(['name' => 'Servicio autorizado']);
+        $service = MaintenanceService::factory()->create(['name' => 'Servicio autorizado', 'status' => MaintenanceServiceStatus::Active]);
         $foreign = MaintenanceService::factory()->create(['name' => 'Servicio privado']);
         $otherUser = User::factory()->create();
         $otherUser->assignRole('Supervisor');
@@ -245,7 +245,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     public function test_open_page_reauthorizes_on_next_livewire_request(string $revocation): void
     {
         $user = $this->login();
-        $service = MaintenanceService::factory()->create();
+        $service = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Active]);
         $assignment = $this->assign($user, $service, ['end_date' => '2026-11-10']);
         $page = Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])->assertOk();
         $list = Livewire::test(ListMaintenanceServices::class)->assertCanSeeTableRecords([$service]);
@@ -264,7 +264,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
             $list->call('$refresh')->assertForbidden();
         }
         $this->assertModelExists($assignment);
-        $this->assertSame(MaintenanceServiceStatus::Planned, $service->fresh()->status);
+        $this->assertSame(MaintenanceServiceStatus::Active, $service->fresh()->status);
     }
 
     /** @return array<string, array{string, bool}> */
@@ -315,7 +315,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
     public function test_list_and_global_search_do_not_query_assignments_per_service(): void
     {
         $user = $this->login();
-        $services = MaintenanceService::factory()->count(5)->create();
+        $services = MaintenanceService::factory()->count(5)->create(['status' => MaintenanceServiceStatus::Active]);
         foreach ($services as $service) {
             $this->assign($user, $service);
         }
