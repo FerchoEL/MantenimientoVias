@@ -289,7 +289,10 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
 
         $manager->assertCanSeeTableRecords([$service->activities()->sole()])
             ->assertSee('Vía principal')
-            ->assertSee('Tramo A');
+            ->assertSee('Tramo A')
+            ->assertSee('Pendiente');
+
+        $this->assertSame('pending', $service->activities()->sole()->status);
     }
 
     public function test_assigned_supervisor_uses_its_operational_service_screen_to_capture_an_activity(): void

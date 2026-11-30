@@ -70,8 +70,8 @@ class MaintenanceServiceResource extends Resource
     {
         return [
             'index' => ListMaintenanceServices::route('/'),
-            'view' => ViewMaintenanceService::route('/{record}'),
             'history' => ListHistoricalMaintenanceServices::route('/historial'),
+            'view' => ViewMaintenanceService::route('/{record}'),
         ];
     }
 }

@@ -110,7 +110,9 @@ class ActivitiesRelationManager extends RelationManager
             ->columns([
                 TextColumn::make('execution_date')->label('Fecha')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->execution_date?->format('d/m/Y')),
                 TextColumn::make('concept_name')->label('Concepto')->searchable()->wrap(), TextColumn::make('suboption_name')->label('Subopción'),
-                TextColumn::make('responsible.name')->label('Responsable'), TextColumn::make('status')->label('Estado')->badge(),
+                TextColumn::make('responsible.name')->label('Responsable'),
+                TextColumn::make('status')->label('Estado')->badge()
+                    ->formatStateUsing(fn (string $state): string => $state === 'pending' ? 'Pendiente' : $state),
                 TextColumn::make('quantity')->label('Cantidad realizada')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
                 TextColumn::make('location')->label('Vía/Cambio')->state(fn (MaintenanceActivity $record): string => $record->track?->name
                     ?? $record->section?->track->name

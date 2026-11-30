@@ -16,6 +16,7 @@ use App\Models\MaintenanceServiceSupervisor;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
+use Illuminate\Http\Request;
 use Livewire\Livewire;
 use Tests\DatabaseTestCase;
 
@@ -78,6 +79,24 @@ class SupervisorPanelTest extends DatabaseTestCase
         Livewire::test(SupervisorDashboard::class)
             ->assertSee('No tienes Servicios activos asignados para registrar actividades.');
         Livewire::test(ListMaintenanceServices::class)->assertCanNotSeeTableRecords(MaintenanceService::query()->get());
+    }
+
+    public function test_history_uses_the_static_route_and_only_lists_authorized_services(): void
+    {
+        $supervisor = $this->user('Supervisor');
+        $authorized = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Completed]);
+        $foreign = MaintenanceService::factory()->create(['status' => MaintenanceServiceStatus::Completed]);
+        MaintenanceServiceSupervisor::factory()->forSupervisor($supervisor)->for($authorized, 'service')->create();
+        $this->actingAs($supervisor);
+        $historyUrl = MaintenanceServiceResource::getUrl('history', panel: 'supervisor');
+        $matchedRoute = app('router')->getRoutes()->match(Request::create($historyUrl));
+
+        $this->assertSame('filament.supervisor.resources.maintenance-services.history', $matchedRoute->getName());
+        $this->assertSame([], $matchedRoute->parameters());
+        $this->get($historyUrl)
+            ->assertOk()
+            ->assertSee($authorized->name)
+            ->assertDontSee($foreign->name);
     }
 
     public function test_supervisor_can_consult_the_program_without_program_management_actions(): void
