@@ -2047,3 +2047,25 @@ corrección. No se cambiaron datos, migraciones, permisos, Policies ni alcance.
 **Estado: implementado y verificado mediante pruebas dirigidas en SQLite aislada.** El formulario de Actividades incorpora «Ubicación del trabajo»: Vía o Cambio de vía. Toda actividad diaria debe asociarse obligatoriamente con una Vía y su Tramo, o con un Cambio de vía; no se permite la captura general ni sin ubicación. Vía filtra sus Tramos activos; Cambio sólo muestra los activos de la Planta del Servicio. El cambio de tipo limpia referencias incompatibles y la selección de una partida precarga su ubicación. Para un Tramo se persiste sólo el Tramo —su Vía se obtiene por la relación existente—, con lo que se conserva el límite de una ubicación estructurada.
 
 La captura conserva fecha, cantidad y Periodo; el servidor exige Tramo con su Vía seleccionada o Cambio de vía, revalida pertenencia y estado activo de la Planta, y rechaza ubicaciones vacías, simultáneas o manipuladas de otra Vía/Planta. El listado muestra Fecha, concepto, cantidad/unidad, ubicación y responsable. Prueba dirigida `MaintenanceActivity`: 48 pruebas y 323 aserciones aprobadas. No hubo migraciones, tablas, datos operativos, inventario, evidencias, reportes, permisos, commit ni push.
+
+## MV-003-A — administración de usuarios, roles y acceso operativo — 2026-11-27
+
+**Estado: implementado y verificado en SQLite aislada.** Se agregó `Usuarios` al
+panel único `/admin`, disponible sólo para Administrador mediante `UserPolicy`.
+El Administrador crea o edita nombre, correo, rol y contraseña; los roles se
+sincronizan exclusivamente con Spatie y sólo admite Administrador, Jefe de
+supervisores o Supervisor. No hay editor de permisos, borrado de usuarios ni
+desactivación visual. La degradación del último Administrador se bloquea y el
+formulario no muestra la contraseña guardada.
+
+En el Servicio, Administrador y Jefe autorizado encuentran «Supervisores
+asignados» en la vista o edición. El RelationManager permite asignar un Supervisor
+existente y definir inicio, fin opcional o `active=false` para terminar la
+vigencia, sin borrar su histórico. Un Supervisor inicia sesión en `/admin` y ve
+«Mis servicios» sólo cuando dispone de asignación vigente; la captura conserva su
+autorización y precondiciones existentes.
+
+Verificación nueva: `UserAdministrationTest` aprobó 4 pruebas y 34 aserciones.
+La regresión dirigida de autorización, Resource de Servicios y captura aprobó 66
+pruebas y 428 aserciones. No se ejecutaron migraciones, seeders operativos,
+escrituras en MariaDB, commits ni push; no se requiere migración.

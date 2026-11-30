@@ -829,3 +829,26 @@ actividad del Cliente, pues la lectura histórica ya autorizada debe permanecer
 disponible. La elegibilidad para registrar actividad se mantiene separada en la
 Policy `operate()` y `acceptsNewOperations()`, que exigen Servicio y Cliente
 activos. No cambian permisos, Policies, datos ni el formulario de captura.
+
+## MV-003-A — administración de usuarios y acceso operativo — 2026-11-27
+
+Responsable funcional: usuario responsable del proyecto. El panel único `/admin`
+incorpora el Resource `Usuarios`, restringido en servidor al rol Spatie
+`Administrador`; no se crea otro panel, rol, permiso individual ni editor de
+permisos. Alta y edición permiten exactamente uno de los tres roles existentes:
+Administrador, Jefe de supervisores o Supervisor. La contraseña inicial se exige
+en el alta, se valida con complejidad y se almacena mediante el cast `hashed`;
+no se muestra ni se genera una contraseña compartida.
+
+No se agrega una desactivación de cuenta porque el esquema actual no tiene un
+estado de acceso y una bandera sin revocación de sesión sería insuficiente. No hay
+eliminación de usuarios en el recurso y no se permite retirar el rol al último
+Administrador. El acceso del Supervisor se revoca realmente al perder el rol,
+por la comprobación existente de `canAccessPanel()`.
+
+La gestión de Supervisor–Servicio se completa dentro del Resource de Servicios,
+en el RelationManager «Supervisores asignados». Administrador y Jefe con permiso
+de gestión pueden crear, editar o finalizar filas existentes indicando vigencia;
+no pueden borrarlas. Se reutilizan `MaintenanceServiceSupervisor`, sus validaciones
+de rol/fechas/histórico y la autorización vigente, sin una segunda relación por
+Planta o Cliente.

@@ -44,7 +44,7 @@ reemplazo conserva el objeto anterior mientras no exista política de retención
 
 El Resource usa `visibleTo` para listado, resolución por ID y búsqueda global; carga `plant.client` anticipadamente. Los filtros Cliente/Planta del Supervisor solo ofrecen infraestructura con Servicios autorizados. Los enlaces de tabla y búsqueda llevan a una página `ViewRecord` con infolist de lectura, cuya Policy se reevalúa también al hidratar Livewire. Los enlaces se construyen desde resultados ya filtrados, evitando consultas de autorización por fila. Los identificadores Livewire están bloqueados por Filament; acciones administrativas mantienen autorización servidor y resolución filtrada. Un registro fuera del alcance responde 404, mientras que una acción administrativa sobre un registro accesible responde 403 o no llega a montarse.
 
-La consulta solo muestra nombres informativos de Cliente/Planta; no enlaza a su administración ni concede permisos Core. No existen RelationManagers de Servicios, endpoints de asignación ni selectores independientes de Servicio. No se creó selección en sesión. Los permisos existentes de los catálogos Core permanecen independientes.
+La consulta solo muestra nombres informativos de Cliente/Planta; no enlaza a su administración ni concede permisos Core. Las asignaciones se administran exclusivamente en el RelationManager del Servicio por Administrador/Jefe, reutilizando la relación histórica existente; no hay un selector independiente, una segunda autorización por Planta/Cliente ni selección en sesión. Los permisos existentes de los catálogos Core permanecen independientes.
 
 ## MV-029 — persistencia del corte operativo — 2026-11-10
 
@@ -138,10 +138,27 @@ El Programa permanece como consulta de planificación; la captura diaria ocurre 
 ## MV-041-S — interfaz operativa del Supervisor
 
 La navegación operativa utiliza el Resource Filament de Servicios existente:
-«Mis servicios» aplica el scope de asignación vigente y el filtro adicional de
-Servicio/Cliente activos; las Policies siguen siendo la frontera de acceso de la
-página, acciones y peticiones Livewire. El mismo `ActivitiesRelationManager` abre
+«Mis servicios» aplica el scope de asignación vigente; las Policies siguen siendo
+la frontera de acceso de la página, acciones y peticiones Livewire. La lectura
+histórica no se restringe por estado de Servicio/Cliente, pero `operate()` sí los
+exige para cualquier captura nueva. El mismo `ActivitiesRelationManager` abre
 la captura y consulta el historial, mientras que `WorkProgramItemsRelationManager`
 permanece de sólo lectura para Supervisor. La escritura se delega sin duplicación a
 `MaintenanceActivityCapture`, por lo que conserva su transacción, bloqueos,
 autorización y creación de actividad, avance y evento.
+
+## MV-003-A — administración operativa de usuarios
+
+El único panel continúa en `/admin`. `UserResource` es visible y accesible sólo al
+rol `Administrador`, mediante `UserPolicy`; crea y edita cuentas con exactamente
+un rol Spatie permitido (Administrador, Jefe de supervisores o Supervisor), sin
+editor de permisos individuales. La contraseña inicial se captura una sola vez,
+se valida y persiste mediante el cast `hashed`; no se muestra después.
+
+No se agregó estado de cuenta ni eliminación de usuarios: no existe columna de
+estado en el esquema y una bandera visual no bloquearía sesiones de forma segura.
+El recurso tampoco ofrece borrado y protege que el último Administrador no sea
+degradado. Las asignaciones se administran en la vista o edición de un Servicio,
+en «Supervisores asignados», con supervisor existente, vigencia y finalización
+histórica (`active=false` o fecha final); el modelo conserva sus validaciones y
+prohíbe eliminarlas.
