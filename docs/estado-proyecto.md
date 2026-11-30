@@ -2069,3 +2069,20 @@ Verificación nueva: `UserAdministrationTest` aprobó 4 pruebas y 34 aserciones.
 La regresión dirigida de autorización, Resource de Servicios y captura aprobó 66
 pruebas y 428 aserciones. No se ejecutaron migraciones, seeders operativos,
 escrituras en MariaDB, commits ni push; no se requiere migración.
+
+### MV-041-P — panel operativo independiente para Supervisores — 2026-11-30
+
+**Estado: implementado y verificado en SQLite aislada.** Se creó el panel Filament
+`/supervisor`: Supervisor entra sólo a ese panel; Administrador y Jefe de
+supervisores permanecen en `/admin`. La separación se aplica también a URLs
+directas mediante `canAccessPanel()`. El panel muestra «Mi jornada», «Mis
+servicios activos» e «Historial de servicios», restringidos por las asignaciones
+vigentes existentes. Desde un Servicio autorizado, el Supervisor consulta el
+Programa en solo lectura, abre el mismo formulario de captura de MV-041/MV-042 y
+consulta sus registros; no hay segunda lógica de guardado. Las actividades se
+apilan como tarjetas en móvil.
+
+Pruebas dirigidas de panel, autenticación, captura y Resource: **67 pruebas, 388
+aserciones**, aprobadas en SQLite aislada. No se ejecutaron migraciones, seeders
+operativos, escrituras en MariaDB, commit ni push. Pendiente únicamente la
+comprobación visual manual en teléfono antes de despliegue.

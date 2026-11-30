@@ -23,12 +23,11 @@ class User extends Authenticatable implements FilamentUser
 
     public function canAccessPanel(Panel $panel): bool
     {
-        return $panel->getId() === 'admin'
-            && $this->hasRole([
-                'Administrador',
-                'Jefe de supervisores',
-                'Supervisor',
-            ], $panel->getAuthGuard());
+        return match ($panel->getId()) {
+            'admin' => $this->hasRole(['Administrador', 'Jefe de supervisores'], $panel->getAuthGuard()),
+            'supervisor' => $this->hasRole('Supervisor', $panel->getAuthGuard()),
+            default => false,
+        };
     }
 
     public function maintenanceServiceAssignments(): HasMany

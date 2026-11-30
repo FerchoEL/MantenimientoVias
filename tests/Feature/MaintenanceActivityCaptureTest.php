@@ -2,10 +2,11 @@
 
 namespace Tests\Feature;
 
-use App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource;
-use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
+use App\Filament\Supervisor\Resources\MaintenanceServices\MaintenanceServiceResource as SupervisorMaintenanceServiceResource;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListMaintenanceServices as SupervisorListMaintenanceServices;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\MaintenanceActivityCapture;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
@@ -293,6 +294,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
 
     public function test_assigned_supervisor_uses_its_operational_service_screen_to_capture_an_activity(): void
     {
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
         $actor = $this->actor('Supervisor');
         $this->actingAs($actor);
         $service = $this->service();
@@ -305,16 +307,17 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $item = $this->item($service, attributes: ['track_section_id' => $section->id]);
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
 
-        $this->assertSame('Mis servicios', MaintenanceServiceResource::getNavigationLabel());
-        Livewire::test(ListMaintenanceServices::class)
-            ->assertCanSeeTableRecords([$service, $plannedService])
+        $this->assertSame('Mis servicios activos', SupervisorMaintenanceServiceResource::getNavigationLabel());
+        Livewire::test(SupervisorListMaintenanceServices::class)
+            ->assertCanSeeTableRecords([$service])
+            ->assertCanNotSeeTableRecords([$plannedService])
             ->assertCanNotSeeTableRecords([$foreignService])
             ->assertTableActionVisible('captureActivities', $service)
-            ->assertTableActionHasUrl('captureActivities', MaintenanceServiceResource::getActivitiesUrl($service), $service);
-        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+            ->assertTableActionHasUrl('captureActivities', SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => 'actividades']), $service);
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
             ->assertActionVisible('captureActivities')
-            ->assertActionHasUrl('captureActivities', MaintenanceServiceResource::getActivitiesUrl($service));
-        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
+            ->assertActionHasUrl('captureActivities', SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => 'actividades']));
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class])
             ->call('mountAction', 'create', [], ['table' => true])
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
             ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)

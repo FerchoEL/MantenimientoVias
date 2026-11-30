@@ -75,13 +75,13 @@ class MaintenanceServiceResourceTest extends DatabaseTestCase
         $this->assertSame('Corregido', $service->fresh()->name);
     }
 
-    public function test_supervisor_can_open_empty_list_but_not_unassigned_service(): void
+    public function test_supervisor_cannot_open_the_administrative_service_resource(): void
     {
         $user = $this->login('Supervisor');
         $service = MaintenanceService::factory()->create();
         $this->assertTrue($user->can('maintenance.service.view'));
         $this->assertTrue(MaintenanceServiceResource::canAccess());
-        $this->get(route('filament.admin.pages.dashboard'))->assertOk()->assertSee(MaintenanceServiceResource::getUrl(), false);
+        $this->get(route('filament.admin.pages.dashboard'))->assertForbidden();
         foreach (['view', 'update', 'delete', 'restore', 'forceDelete'] as $ability) {
             $this->assertFalse(Gate::forUser($user)->allows($ability, $service));
         }
@@ -89,12 +89,9 @@ class MaintenanceServiceResourceTest extends DatabaseTestCase
         foreach (['create', 'deleteAny'] as $ability) {
             $this->assertFalse(Gate::forUser($user)->allows($ability, MaintenanceService::class));
         }
-        $this->get(MaintenanceServiceResource::getUrl())->assertOk();
+        $this->get(MaintenanceServiceResource::getUrl())->assertForbidden();
         $this->get(MaintenanceServiceResource::getUrl('create'))->assertForbidden();
-        $this->get(MaintenanceServiceResource::getUrl('edit', ['record' => $service->id]))->assertNotFound();
-        Livewire::test(ListMaintenanceServices::class)->assertCanNotSeeTableRecords([$service]);
-        Livewire::test(CreateMaintenanceService::class)->assertForbidden();
-        Livewire::test(EditMaintenanceService::class, ['record' => $service->id])->assertNotFound();
+        $this->get(MaintenanceServiceResource::getUrl('edit', ['record' => $service->id]))->assertForbidden();
     }
 
     public function test_write_actions_reauthorize_after_role_revocation(): void
@@ -300,7 +297,7 @@ class MaintenanceServiceResourceTest extends DatabaseTestCase
         $user = $this->login('Supervisor');
         $service = MaintenanceService::factory()->create();
 
-        $this->get(MaintenanceServiceResource::getUrl())->assertOk();
+        $this->get(MaintenanceServiceResource::getUrl())->assertForbidden();
         $this->assertFalse(Gate::forUser($user)->allows('update', $service));
         $this->assertSame(MaintenanceServiceStatus::Planned, $service->fresh()->status);
     }

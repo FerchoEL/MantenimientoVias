@@ -4,6 +4,7 @@ namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\MaintenanceWorkProgram;
 use App\MaintenanceWorkProgramStatus;
 use App\Models\MaintenanceActivityConcept;
@@ -41,7 +42,7 @@ class WorkProgramItemsRelationManager extends RelationManager
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         return $ownerRecord instanceof MaintenanceService
-            && in_array($pageClass, [EditMaintenanceService::class, ViewMaintenanceService::class], true)
+            && in_array($pageClass, [EditMaintenanceService::class, ViewMaintenanceService::class, SupervisorViewMaintenanceService::class], true)
             && (auth()->user()?->can('viewProgram', [MaintenanceWorkProgramItem::class, $ownerRecord]) ?? false);
     }
 

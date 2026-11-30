@@ -94,7 +94,7 @@ class AdminPanelAuthenticationTest extends DatabaseTestCase
 
     public function test_logout_invalidates_the_session_and_removes_panel_access(): void
     {
-        $user = $this->userWithRole('Supervisor');
+        $user = $this->userWithRole('Administrador');
         $this->actingAs($user, 'web')->withSession(['panel_test_marker' => 'private']);
 
         $this->post(route('filament.admin.auth.logout'))
@@ -108,9 +108,9 @@ class AdminPanelAuthenticationTest extends DatabaseTestCase
 
     public function test_removing_the_authorized_role_denies_an_existing_session(): void
     {
-        $user = $this->userWithRole('Supervisor');
+        $user = $this->userWithRole('Administrador');
         $this->actingAs($user, 'web');
-        $user->removeRole('Supervisor');
+        $user->removeRole('Administrador');
 
         $this->get(route('filament.admin.pages.dashboard'))->assertForbidden();
     }
@@ -150,7 +150,6 @@ class AdminPanelAuthenticationTest extends DatabaseTestCase
         return [
             'administrador' => ['Administrador'],
             'jefe' => ['Jefe de supervisores'],
-            'supervisor' => ['Supervisor'],
         ];
     }
 
@@ -176,6 +175,8 @@ class AdminPanelAuthenticationTest extends DatabaseTestCase
             'sin-rol-production' => [null, 'production'],
             'externo-local' => ['Externo', 'local'],
             'externo-production' => ['Externo', 'production'],
+            'supervisor-local' => ['Supervisor', 'local'],
+            'supervisor-production' => ['Supervisor', 'production'],
         ];
     }
 

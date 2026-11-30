@@ -147,9 +147,25 @@ permanece de sólo lectura para Supervisor. La escritura se delega sin duplicaci
 `MaintenanceActivityCapture`, por lo que conserva su transacción, bloqueos,
 autorización y creación de actividad, avance y evento.
 
+## MV-041-P — panel operativo independiente del Supervisor
+
+El panel Filament `supervisor`, en `/supervisor`, es la interfaz operativa móvil
+del rol Supervisor. `User::canAccessPanel()` separa el acceso: Administrador y
+Jefe de supervisores usan exclusivamente `/admin`; Supervisor usa exclusivamente
+`/supervisor`. No hay otro guard, usuario, permiso ni modelo.
+
+El panel muestra «Mi jornada», Servicios activos asignados y un historial de
+Servicios autorizado. El Resource específico reutiliza `visibleTo()`, las
+Policies, `ActivitiesRelationManager`, `WorkProgramItemsRelationManager` y
+`MaintenanceActivityCapture`; no duplica consultas ni lógica de captura. La
+consulta histórica mantiene las reglas de visibilidad vigentes y la captura sólo
+se ofrece cuando `operate()` la autoriza. Las actividades se apilan como tarjetas
+en móvil y conservan la tabla en escritorio.
+
 ## MV-003-A — administración operativa de usuarios
 
-El único panel continúa en `/admin`. `UserResource` es visible y accesible sólo al
+El panel administrativo `/admin` permanece para Administrador y Jefe de
+supervisores. `UserResource` es visible y accesible sólo al
 rol `Administrador`, mediante `UserPolicy`; crea y edita cuentas con exactamente
 un rol Spatie permitido (Administrador, Jefe de supervisores o Supervisor), sin
 editor de permisos individuales. La contraseña inicial se captura una sola vez,

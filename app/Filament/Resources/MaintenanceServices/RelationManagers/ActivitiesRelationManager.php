@@ -118,7 +118,9 @@ class ActivitiesRelationManager extends RelationManager
                     ?? 'Sin ubicación histórica'),
                 TextColumn::make('section')->label('Tramo')->state(fn (MaintenanceActivity $record): ?string => $record->section?->name),
                 TextColumn::make('notes')->label('Observaciones')->wrap()->toggleable(),
-            ])->headerActions([
+            ])
+            ->stackedOnMobile()
+            ->headerActions([
                 CreateAction::make()->label('Registrar actividad diaria')->modalSubmitActionLabel('Guardar actividad')->createAnother(true)
                     ->createAnotherAction(fn (Action $action): Action => $action->label('Guardar y agregar otra'))
                     ->preserveFormDataWhenCreatingAnother(['execution_date', 'responsible_id'])

@@ -830,6 +830,23 @@ disponible. La elegibilidad para registrar actividad se mantiene separada en la
 Policy `operate()` y `acceptsNewOperations()`, que exigen Servicio y Cliente
 activos. No cambian permisos, Policies, datos ni el formulario de captura.
 
+## MV-041-P — panel operativo independiente para Supervisores — 2026-11-30
+
+Responsable funcional: usuario responsable del proyecto. Se aprueba separar la
+interfaz por paneles Filament: `/admin` queda para Administrador y Jefe de
+supervisores, y `/supervisor` queda exclusivamente para Supervisor mediante el
+guard `web` y los roles Spatie existentes. No se crean permisos, modelos, tablas
+ni una segunda autenticación.
+
+El panel Supervisor reutiliza la captura diaria y el formulario existentes; la
+autorización de cada Servicio se conserva en `visibleTo()` y las Policies. «Mi
+jornada» y «Mis servicios activos» sólo presentan Servicios operables; «Historial
+de servicios» conserva la consulta autorizada y no habilita capturas bloqueadas.
+El Programa es de solo lectura. El listado de actividades se apila en tarjetas en
+móvil y permanece como tabla en escritorio. Esta decisión sustituye únicamente
+la navegación operativa de MV-041-S; no altera Periodos, Programa, ubicaciones,
+transacciones ni datos históricos.
+
 ## MV-003-A — administración de usuarios y acceso operativo — 2026-11-27
 
 Responsable funcional: usuario responsable del proyecto. El panel único `/admin`

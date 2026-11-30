@@ -7,6 +7,9 @@ use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
+use App\Filament\Supervisor\Resources\MaintenanceServices\MaintenanceServiceResource as SupervisorMaintenanceServiceResource;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListMaintenanceServices as SupervisorListMaintenanceServices;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\MaintenanceServiceStatus;
 use App\MaintenanceWorkProgram;
 use App\MaintenanceWorkProgramStatus;
@@ -65,9 +68,10 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
             'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id, 'quantity' => '150.25', 'sort_order' => 0];
     }
 
-    private function manager(MaintenanceService $service): mixed
+    /** @param class-string<ViewMaintenanceService|SupervisorViewMaintenanceService> $pageClass */
+    private function manager(MaintenanceService $service, string $pageClass = ViewMaintenanceService::class): mixed
     {
-        return Livewire::test(WorkProgramItemsRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class]);
+        return Livewire::test(WorkProgramItemsRelationManager::class, ['ownerRecord' => $service, 'pageClass' => $pageClass]);
     }
 
     public static function managers(): array
@@ -134,6 +138,7 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
 
     public function test_supervisor_can_only_read_current_assigned_service_even_with_manage_permission(): void
     {
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
         $actor = $this->login('Supervisor');
         $actor->givePermissionTo('maintenance.program.manage');
         $service = $this->service();
@@ -142,33 +147,34 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
         $item = MaintenanceWorkProgramItem::factory()->for($service, 'service')->create();
         $this->assertTrue(Gate::allows('view', $item));
         $this->assertFalse(Gate::allows('update', $item));
-        $this->manager($service)->assertCanSeeTableRecords([$item])->assertTableActionHidden('create')->assertTableActionHidden('edit', $item)
+        $this->manager($service, SupervisorViewMaintenanceService::class)->assertCanSeeTableRecords([$item])->assertTableActionHidden('create')->assertTableActionHidden('edit', $item)
             ->call('mountAction', 'edit', [], ['table' => true, 'recordKey' => (string) $item->id])->assertSet('mountedActions', []);
         $this->assertSame('150.00', $item->fresh()->quantity);
-        $this->manager($other)->assertForbidden();
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $other]))->assertNotFound();
+        $this->manager($other, SupervisorViewMaintenanceService::class)->assertForbidden();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $other]))->assertNotFound();
         $this->expectException(AuthorizationException::class);
         app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => 50], $item->id);
     }
 
     public function test_supervisor_can_reach_only_an_assigned_service_program_and_cannot_manage_it(): void
     {
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
         $actor = $this->login('Supervisor');
         $service = $this->service();
         $other = $this->service();
         MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create();
-        $url = MaintenanceServiceResource::getWorkProgramUrl($service);
+        $url = SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => 'programa']);
 
-        Livewire::test(ListMaintenanceServices::class)
+        Livewire::test(SupervisorListMaintenanceServices::class)
             ->assertTableActionVisible('workProgram', $service)
             ->assertTableActionHasUrl('workProgram', $url, $service);
-        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
             ->assertActionVisible('workProgram')
             ->assertActionHasUrl('workProgram', $url)
             ->assertSeeLivewire(WorkProgramItemsRelationManager::class);
-        $this->manager($service)->assertTableActionHidden('create');
+        $this->manager($service, SupervisorViewMaintenanceService::class)->assertTableActionHidden('create');
         $this->get($url)->assertOk()->assertSeeLivewire(WorkProgramItemsRelationManager::class);
-        $this->get(MaintenanceServiceResource::getWorkProgramUrl($other))->assertNotFound();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $other, 'relation' => 'programa']))->assertNotFound();
     }
 
     public function test_revoked_assignment_denies_next_livewire_request(): void

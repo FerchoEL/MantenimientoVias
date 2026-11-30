@@ -7,6 +7,7 @@ use App\Filament\Resources\MaintenanceServices\Pages\CreateMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Supervisor\Resources\MaintenanceServices\MaintenanceServiceResource as SupervisorMaintenanceServiceResource;
 use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
@@ -85,7 +86,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
         $this->assertTrue($user->can('view', $service));
         $this->travelTo(Carbon::parse('2026-11-11 00:00:00', config('app.timezone')));
 
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $service->id, 'date' => '2026-11-10']))->assertNotFound();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service->id, 'date' => '2026-11-10'], panel: 'supervisor'))->assertNotFound();
         $this->assertModelExists($service);
     }
 
@@ -108,7 +109,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
             ->assertCountTableRecords(2)->assertCanNotSeeTableRecords([$unassigned, $foreign]);
         $this->assertNotSame($services[0]->plant->client_id, $services[1]->plant->client_id);
         $this->assertTrue($otherSupervisor->can('view', $services[0]));
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $unassigned->id]))->assertNotFound();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $unassigned->id], panel: 'supervisor'))->assertNotFound();
     }
 
     public function test_conditions_cannot_be_combined_across_assignments_users_or_services(): void
@@ -215,8 +216,8 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
         $this->assertSame([$service->plant_id], $plantOptions);
         $this->assertSame(['Servicio autorizado'], MaintenanceServiceResource::getGlobalSearchResults('Servicio')->pluck('title')->all());
         $list->filterTable('plant', $foreign->plant_id)->assertCountTableRecords(0);
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $foreign->id, 'user_id' => $otherUser->id,
-            'maintenance_service_id' => $service->id]))->assertNotFound()->assertDontSee('Servicio privado');
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $foreign->id, 'user_id' => $otherUser->id,
+            'maintenance_service_id' => $service->id], panel: 'supervisor'))->assertNotFound()->assertDontSee('Servicio privado');
         Livewire::test(ViewMaintenanceService::class, ['record' => $foreign->id])->assertNotFound();
         Livewire::test(ListMaintenanceServices::class)
             ->call('mountAction', 'startService', [], ['table' => true, 'recordKey' => $foreign->id])
@@ -230,7 +231,7 @@ class MaintenanceServiceAuthorizationTest extends DatabaseTestCase
         $service = MaintenanceService::factory()->create(['notes' => '<script>alert(1)</script>']);
         $this->assign($user, $service);
 
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $service->id]))->assertOk()
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service->id], panel: 'supervisor'))->assertOk()
             ->assertSee($service->name)->assertSee($service->plant->name)->assertSee($service->plant->client->name)
             ->assertDontSee('<script>alert(1)</script>', false);
     }

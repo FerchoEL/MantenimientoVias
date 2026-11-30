@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Supervisor\Resources\MaintenanceServices\MaintenanceServiceResource as SupervisorMaintenanceServiceResource;
 use App\MaintenanceServiceStatus;
 use App\Models\Client;
 use App\Models\MaintenanceService;
@@ -95,7 +96,7 @@ class MaintenanceServiceSimultaneityTest extends DatabaseTestCase
             $this->assertSame(collect($expected)->pluck('id')->sort()->values()->all(),
                 MaintenanceService::query()->visibleTo($user)->orderBy('id')->pluck('id')->all());
             foreach ($services as $key => $service) {
-                $response = $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $service->id]));
+                $response = $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service->id], panel: 'supervisor'));
                 if (in_array($key, $keys, true)) {
                     $response->assertOk()->assertSee($service->name)->assertSee($service->plant->name);
                 } else {
@@ -106,6 +107,7 @@ class MaintenanceServiceSimultaneityTest extends DatabaseTestCase
 
         foreach (['Administrador', 'Jefe de supervisores'] as $role) {
             $this->actingAs($this->user($role), 'web');
+            Filament::setCurrentPanel(Filament::getPanel('admin'));
             $this->assertTableIds(Livewire::test(ListMaintenanceServices::class), $services);
         }
     }
@@ -128,7 +130,7 @@ class MaintenanceServiceSimultaneityTest extends DatabaseTestCase
         $this->assertSame([$services['A1']->plant_id, $services['B1']->plant_id],
             $page->instance()->getTable()->getFilter('plant')->getRelationshipQuery()->orderBy('id')->pluck('id')->all());
         $this->assertTableIds($page->filterTable('plant', $services['A1']->plant_id), [$services['A1']]);
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $services['B1']->id]))->assertOk();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $services['B1']->id], panel: 'supervisor'))->assertOk();
         $this->assertTableIds($page->filterTable('plant', $services['C1']->plant_id), []);
         $this->assertTableIds($page->resetTableFilters()->filterTable('client', $services['C1']->plant->client_id), []);
         $this->assertTableIds($page->resetTableFilters(), $expected);
@@ -193,7 +195,7 @@ class MaintenanceServiceSimultaneityTest extends DatabaseTestCase
         $this->assertTableIds($list->call('$refresh'), [$services['C1']]);
         $this->travelTo(Carbon::parse('2026-11-11 00:00:00', config('app.timezone')));
         $this->assertTableIds($list->call('$refresh'), [$services['A1'], $services['C1']]);
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $services['A1']->id]))->assertOk();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $services['A1']->id], panel: 'supervisor'))->assertOk();
         $this->assertDatabaseCount('maintenance_service_supervisors', 6);
     }
 
@@ -226,7 +228,7 @@ class MaintenanceServiceSimultaneityTest extends DatabaseTestCase
         $this->assertSame($otherService, $services['C1']->fresh()->getAttributes());
         $this->actingAs($user, 'web');
         $this->assertTableIds(Livewire::test(ListMaintenanceServices::class), [$services['A1'], $services['C1']]);
-        $this->get(MaintenanceServiceResource::getUrl('view', ['record' => $services['A1']->id]))->assertOk();
+        $this->get(SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $services['A1']->id], panel: 'supervisor'))->assertOk();
         $this->assertFalse($user->can('operate', [$services['A1'], 'maintenance.activity.create']));
         $this->assertTrue($user->can('operate', [$services['C1'], 'maintenance.activity.create']));
         $this->assertTrue($otherUser->can('view', $services['A1']));
