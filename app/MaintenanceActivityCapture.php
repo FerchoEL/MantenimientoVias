@@ -65,17 +65,24 @@ class MaintenanceActivityCapture
             if ($switchId !== null && ! TrackSwitch::query()->whereKey($switchId)->where('plant_id', $service->plant_id)->where('active', true)->exists()) {
                 throw ValidationException::withMessages(['track_switch_id' => 'El cambio debe pertenecer a la planta del Servicio y estar activo.']);
             }
+            $deviationReason = $item ? null : trim((string) ($data['deviation_reason'] ?? ''));
+            if (! $item && $deviationReason === '') {
+                throw ValidationException::withMessages(['deviation_reason' => 'Indique el motivo de la actividad no programada.']);
+            }
+            if ($deviationReason !== null && mb_strlen($deviationReason) > 65535) {
+                throw ValidationException::withMessages(['deviation_reason' => 'El motivo de la actividad no programada no puede exceder 65535 caracteres.']);
+            }
             $activity = $service->activities()->create([
                 'maintenance_work_program_item_id' => $item?->id, 'maintenance_activity_concept_id' => $conceptId,
                 'maintenance_activity_suboption_id' => $suboptionId, 'maintenance_unit_id' => $unitId,
                 'track_id' => $trackId, 'track_section_id' => $sectionId, 'track_switch_id' => $switchId,
                 'origin' => $item ? 'programmed' : 'unprogrammed', 'status' => 'pending', 'responsible_id' => $data['responsible_id'],
                 'program_revision' => $item ? $program->revision : null, 'planned_quantity_reference' => $item?->quantity,
-                'program_snapshot' => $item?->planningSnapshot(), 'notes' => $data['notes'] ?? null,
+                'program_snapshot' => $item?->planningSnapshot(), 'deviation_reason' => $deviationReason, 'notes' => $data['notes'] ?? null,
                 'created_by' => $actor->id, 'updated_by' => $actor->id,
             ]);
             $progress = MaintenanceActivityProgress::create(['maintenance_activity_id' => $activity->id, 'maintenance_period_id' => $period->id, 'execution_date' => $date, 'quantity' => $data['quantity'], 'captured_by' => $actor->id, 'notes' => $data['notes'] ?? null, 'created_by' => $actor->id, 'updated_by' => $actor->id]);
-            MaintenanceActivityEvent::create(['maintenance_activity_id' => $activity->id, 'maintenance_activity_progress_id' => $progress->id, 'operation' => 'created', 'after_values' => ['status' => 'pending', 'origin' => $activity->origin], 'created_by' => $actor->id]);
+            MaintenanceActivityEvent::create(['maintenance_activity_id' => $activity->id, 'maintenance_activity_progress_id' => $progress->id, 'operation' => 'created', 'after_values' => array_filter(['status' => 'pending', 'origin' => $activity->origin, 'deviation_reason' => $activity->deviation_reason], fn (mixed $value): bool => $value !== null), 'created_by' => $actor->id]);
 
             return $activity;
         });

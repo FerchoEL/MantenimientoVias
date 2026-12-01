@@ -58,6 +58,7 @@ class ActivitiesRelationManager extends RelationManager
                     $set('track_id', $item?->track_section_id ? null : $item?->track_id);
                     $set('track_section_id', $item?->track_section_id);
                     $set('track_switch_id', $item?->track_switch_id);
+                    $set('deviation_reason', null);
                 }),
             Select::make('maintenance_activity_concept_id')->label('Concepto no programado')->searchable()->live()
                 ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
@@ -99,6 +100,8 @@ class ActivitiesRelationManager extends RelationManager
             Select::make('track_switch_id')->label('Cambio de vía')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'switch')->visible(fn (Get $get): bool => $get('location_type') === 'switch')
                 ->options(fn (): array => TrackSwitch::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all()),
             Select::make('responsible_id')->label('Responsable')->required()->default(fn (): ?int => auth()->id())->searchable()->options(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all()),
+            Textarea::make('deviation_reason')->label('Motivo de actividad no programada')->visible(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
+                ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))->maxLength(65535)->columnSpanFull(),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
         ]);
     }
@@ -113,12 +116,15 @@ class ActivitiesRelationManager extends RelationManager
                 TextColumn::make('responsible.name')->label('Responsable'),
                 TextColumn::make('status')->label('Estado')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'pending' ? 'Pendiente' : $state),
+                TextColumn::make('origin')->label('Origen')->badge()
+                    ->formatStateUsing(fn (string $state): string => $state === 'programmed' ? 'Programada' : 'No programada'),
                 TextColumn::make('quantity')->label('Cantidad realizada')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
                 TextColumn::make('location')->label('Vía/Cambio')->state(fn (MaintenanceActivity $record): string => $record->track?->name
                     ?? $record->section?->track->name
                     ?? $record->trackSwitch?->name
                     ?? 'Sin ubicación histórica'),
                 TextColumn::make('section')->label('Tramo')->state(fn (MaintenanceActivity $record): ?string => $record->section?->name),
+                TextColumn::make('deviation_reason')->label('Motivo de desviación')->wrap(),
                 TextColumn::make('notes')->label('Observaciones')->wrap()->toggleable(),
             ])
             ->stackedOnMobile()

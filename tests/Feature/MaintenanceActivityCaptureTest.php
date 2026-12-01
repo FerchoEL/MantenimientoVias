@@ -77,7 +77,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         ]);
     }
 
-    public function test_authorized_administrator_creates_a_snapshotted_activity_and_event_without_progress(): void
+    public function test_authorized_administrator_creates_a_snapshotted_activity_progress_and_event(): void
     {
         $actor = $this->actor();
         $service = $this->service();
@@ -91,6 +91,8 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->assertSame((float) $item->quantity, (float) $activity->program_snapshot['quantity']);
         $this->assertSame(1, $activity->events()->where('operation', 'created')->count());
         $this->assertSame(1, $activity->progresses()->count());
+        $this->assertSame('programmed', $activity->origin);
+        $this->assertNull($activity->deviation_reason);
         $this->assertSame((string) $item->quantity, (string) $item->fresh()->quantity);
         $this->assertDatabaseCount('maintenance_periods', 1);
     }
@@ -162,7 +164,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         }
     }
 
-    public function test_unprogrammed_activity_can_capture_a_section_as_its_only_structured_location(): void
+    public function test_unprogrammed_activity_requires_a_reason_and_captures_it_with_its_structured_location(): void
     {
         $actor = $this->actor();
         $service = $this->service();
@@ -178,12 +180,55 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             'responsible_id' => $actor->id,
             'execution_date' => '2026-11-05',
             'quantity' => '3.00',
+            'deviation_reason' => ' Condición detectada durante inspección. ',
         ]);
 
         $this->assertNull($activity->track_id);
         $this->assertSame($section->id, $activity->track_section_id);
         $this->assertNull($activity->track_switch_id);
+        $this->assertSame('unprogrammed', $activity->origin);
+        $this->assertSame('Condición detectada durante inspección.', $activity->deviation_reason);
+        $this->assertSame('Condición detectada durante inspección.', $activity->events()->sole()->after_values['deviation_reason']);
         $this->assertSame('2026-11-05', $activity->progresses()->sole()->execution_date->toDateString());
+
+        $this->actingAs($actor);
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
+            ->assertCanSeeTableRecords([$activity])
+            ->assertSee('No programada')
+            ->assertSee('Condición detectada durante inspección.');
+    }
+
+    public function test_unprogrammed_activity_rejects_blank_reason_and_ignores_a_falsified_origin(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+        $data = [
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'selected_track_id' => $track->id,
+            'track_section_id' => $section->id,
+            'responsible_id' => $actor->id,
+            'execution_date' => '2026-11-05',
+            'quantity' => '3.00',
+        ];
+
+        foreach ([null, '   '] as $reason) {
+            try {
+                app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'deviation_reason' => $reason]);
+                $this->fail('An unprogrammed activity without a reason was accepted.');
+            } catch (ValidationException $exception) {
+                $this->assertSame('Indique el motivo de la actividad no programada.', $exception->errors()['deviation_reason'][0]);
+            }
+        }
+
+        $activity = app(MaintenanceActivityCapture::class)->create($actor, $service->id, [...$data, 'origin' => 'programmed', 'deviation_reason' => 'Trabajo adicional solicitado por el cliente.']);
+
+        $this->assertSame('unprogrammed', $activity->origin);
+        $this->assertSame('Trabajo adicional solicitado por el cliente.', $activity->deviation_reason);
+        $this->assertDatabaseCount('maintenance_activities', 1);
     }
 
     public function test_capture_rejects_locations_from_another_plant_and_simultaneous_locations(): void
@@ -256,6 +301,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             'responsible_id' => $actor->id,
             'execution_date' => '2026-11-05',
             'quantity' => '3.00',
+            'deviation_reason' => 'Mantenimiento correctivo no contemplado.',
         ]);
 
         $this->assertSame($switch->id, $activity->track_switch_id);
@@ -275,12 +321,14 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $manager = Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class]);
 
         $manager->call('mountAction', 'create', [], ['table' => true])
+            ->set('mountedActions.0.data.deviation_reason', 'Motivo temporal')
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
             ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)
             ->assertSet('mountedActions.0.data.maintenance_unit_id', $item->maintenance_unit_id)
             ->assertSet('mountedActions.0.data.location_type', 'track')
             ->assertSet('mountedActions.0.data.selected_track_id', $track->id)
             ->assertSet('mountedActions.0.data.track_section_id', $section->id)
+            ->assertSet('mountedActions.0.data.deviation_reason', null)
             ->set('mountedActions.0.data.execution_date', '2026-11-05')
             ->set('mountedActions.0.data.quantity', '4.50')
             ->set('mountedActions.0.data.responsible_id', $actor->id)
@@ -290,6 +338,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $manager->assertCanSeeTableRecords([$service->activities()->sole()])
             ->assertSee('Vía principal')
             ->assertSee('Tramo A')
+            ->assertSee('Programada')
             ->assertSee('Pendiente');
 
         $this->assertSame('pending', $service->activities()->sole()->status);

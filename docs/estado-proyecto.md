@@ -2086,3 +2086,18 @@ Pruebas dirigidas de panel, autenticación, captura y Resource: **67 pruebas, 38
 aserciones**, aprobadas en SQLite aislada. No se ejecutaron migraciones, seeders
 operativos, escrituras en MariaDB, commit ni push. Pendiente únicamente la
 comprobación visual manual en teléfono antes de despliegue.
+
+### MV-043 — origen y motivo de desviación — 2026-11-30
+
+**Estado: implementado y verificado en SQLite aislada.** La captura deriva el
+origen en servidor: una partida del Programa genera una actividad Programada y
+una captura sin partida genera una No programada. Ésta última se permite sólo con
+un motivo de desviación no vacío, que se recorta y persiste en
+`deviation_reason`; la selección posterior de una partida limpia el valor. El
+evento de creación conserva origen y motivo cuando aplica, sin alterar snapshots,
+partidas ni datos históricos. El formulario y el historial compartidos por
+`/admin` y `/supervisor` muestran origen y el motivo de las no programadas.
+
+Se reutilizaron las columnas existentes de MV-040; no se creó ni ejecutó una
+migración, seeder, operación sobre MariaDB, commit ni push. Pendiente: ejecutar
+la suite completa en Ubuntu si supera el límite local de Codex.

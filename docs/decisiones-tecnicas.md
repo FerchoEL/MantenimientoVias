@@ -804,6 +804,12 @@ Responsable funcional: usuario responsable del proyecto. Cada captura diaria deb
 
 La capa de servidor vuelve a validar actividad, estado activo y pertenencia a la Planta para Vía, Tramo y Cambio; rechaza referencias de otra Planta y combinaciones de ubicaciones. La ubicación de una partida programada se precarga, pero el operador puede elegir una ubicación real válida distinta sin alterar la partida ni su snapshot. No se agregan tablas, relaciones múltiples, permisos, inventario, evidencias ni reporte.
 
+## MV-043 — origen y motivo de desviación — 2026-11-30
+
+Responsable funcional: usuario responsable del proyecto. El origen de una actividad se deriva exclusivamente en servidor: una partida vigente del Programa produce `programmed`; sin partida, la actividad es `unprogrammed`. Las actividades no programadas continúan permitidas, pero deben registrar un motivo de desviación no vacío. El motivo se limpia y no se persiste al seleccionar una partida programada; el operador no puede alterar el origen enviado.
+
+Se reutilizan `maintenance_activities.origin`, `maintenance_work_program_item_id` y `deviation_reason` (`TEXT` nullable), por lo que no se agrega migración ni se cambia el snapshot del Programa. El evento de creación conserva el origen y, cuando existe, el motivo; los registros históricos no se modifican. La regla se aplica desde ambos paneles que reutilizan el mismo formulario de captura.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el
