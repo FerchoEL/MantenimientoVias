@@ -822,6 +822,14 @@ Responsable funcional: usuario responsable del proyecto. La actividad programada
 
 El historial de Actividades muestra la partida desde los valores históricos de la actividad (identificador, código y descripción) y «Sin partida programada» cuando corresponde. No consulta los datos reprogramados por fila ni crea un módulo, pantalla, tabla, migración, evento, estado o total nuevo.
 
+## MV-046 — cantidad, estado y obligatoriedad — 2026-12-01
+
+Responsable funcional: usuario responsable del proyecto. La captura diaria registra siempre un avance con cantidad real positiva y de precisión máxima de dos decimales. La pregunta «¿Terminaste este trabajo?» determina en servidor el estado: por defecto `completed`; `in_progress` si continuará otro día. El navegador no controla directamente `status`. La cantidad ejecutada puede diferir de la planeada y no modifica Programa, partida, snapshot, unidad ni cantidad planeada de referencia.
+
+`pending` se conserva para actividades históricas. Una actividad `pending` o `in_progress` puede recibir avances nuevos y elegir su cierre; al confirmar terminación pasa a `completed`, registra `completed_at` y queda sin nuevos avances ni reapertura. «Finalizar actividad» permite cerrar una actividad histórica sin crear cantidad ficticia, sólo cuando su último Periodo permanece abierto. Cada transición se realiza bajo la transacción y bloqueos existentes, y deja un evento inmutable. La finalización operativa no equivale a aprobar un reporte.
+
+No se agregan tablas, migraciones, evidencias, fotografías, revisiones ni aprobaciones. La obligatoriedad de evidencias para una actividad completada queda expresamente para MV-053; no se exige en esta fase.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

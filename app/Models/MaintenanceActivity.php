@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 #[Fillable(['maintenance_service_id', 'maintenance_work_program_item_id', 'maintenance_activity_concept_id', 'maintenance_activity_suboption_id', 'maintenance_unit_id', 'track_id', 'track_section_id', 'track_switch_id', 'origin', 'status', 'responsible_id', 'program_revision', 'planned_quantity_reference', 'program_snapshot', 'deviation_reason', 'notes', 'started_at', 'completed_at', 'cancelled_by', 'cancelled_at', 'cancellation_reason', 'created_by', 'updated_by'])]
@@ -28,7 +29,7 @@ class MaintenanceActivity extends Model
                 'maintenance_unit_id' => ['required', 'integer', 'exists:maintenance_units,id'],
                 'responsible_id' => ['required', 'integer', 'exists:users,id'],
                 'origin' => ['required', 'string', 'max:30'],
-                'status' => ['required', 'string', 'max:20'],
+                'status' => ['required', Rule::in(['pending', 'in_progress', 'completed'])],
                 'created_by' => ['required', 'integer', 'exists:users,id'],
                 'updated_by' => ['required', 'integer', 'exists:users,id'],
             ])->validate();

@@ -7,6 +7,7 @@ use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenanceActivityEvent;
 use App\Models\MaintenanceActivityProgress;
 use App\Models\MaintenanceActivitySuboption;
+use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceUnit;
 use App\Models\Track;
@@ -73,17 +74,20 @@ class MaintenanceActivityCapture
             if ($deviationReason !== null && mb_strlen($deviationReason) > 65535) {
                 throw ValidationException::withMessages(['deviation_reason' => 'El motivo de la actividad no programada no puede exceder 65535 caracteres.']);
             }
+            $status = $this->statusFromCompletion($data);
+            $timestamp = now();
             $activity = $service->activities()->create([
                 'maintenance_work_program_item_id' => $item?->id, 'maintenance_activity_concept_id' => $conceptId,
                 'maintenance_activity_suboption_id' => $suboptionId, 'maintenance_unit_id' => $unitId,
                 'track_id' => $trackId, 'track_section_id' => $sectionId, 'track_switch_id' => $switchId,
-                'origin' => $item ? 'programmed' : 'unprogrammed', 'status' => 'pending', 'responsible_id' => $data['responsible_id'],
+                'origin' => $item ? 'programmed' : 'unprogrammed', 'status' => $status, 'responsible_id' => $data['responsible_id'],
                 'program_revision' => $item ? $program->revision : null, 'planned_quantity_reference' => $item?->quantity,
                 'program_snapshot' => $item?->planningSnapshot(), 'deviation_reason' => $deviationReason, 'notes' => $data['notes'] ?? null,
+                'started_at' => $timestamp, 'completed_at' => $status === 'completed' ? $timestamp : null,
                 'created_by' => $actor->id, 'updated_by' => $actor->id,
             ]);
             $progress = MaintenanceActivityProgress::create(['maintenance_activity_id' => $activity->id, 'maintenance_period_id' => $period->id, 'execution_date' => $date, 'quantity' => $data['quantity'], 'captured_by' => $actor->id, 'notes' => $data['notes'] ?? null, 'created_by' => $actor->id, 'updated_by' => $actor->id]);
-            MaintenanceActivityEvent::create(['maintenance_activity_id' => $activity->id, 'maintenance_activity_progress_id' => $progress->id, 'operation' => 'created', 'after_values' => array_filter(['status' => 'pending', 'origin' => $activity->origin, 'deviation_reason' => $activity->deviation_reason], fn (mixed $value): bool => $value !== null), 'created_by' => $actor->id]);
+            MaintenanceActivityEvent::create(['maintenance_activity_id' => $activity->id, 'maintenance_activity_progress_id' => $progress->id, 'operation' => 'created', 'after_values' => array_filter(['status' => $activity->status, 'origin' => $activity->origin, 'deviation_reason' => $activity->deviation_reason, 'completed_at' => $activity->completed_at?->toDateTimeString()], fn (mixed $value): bool => $value !== null), 'created_by' => $actor->id]);
 
             return $activity;
         });
@@ -97,7 +101,7 @@ class MaintenanceActivityCapture
             $authenticatedActor = User::query()->findOrFail($actor->id);
             Gate::forUser($authenticatedActor)->authorize('operate', [$service, 'maintenance.activity.create']);
             $activity = $service->activities()->lockForUpdate()->findOrFail($activityId);
-            if ($activity->status !== 'pending') {
+            if (! in_array($activity->status, ['pending', 'in_progress'], true)) {
                 throw ValidationException::withMessages(['activity' => 'La actividad no admite nuevos avances.']);
             }
 
@@ -121,6 +125,14 @@ class MaintenanceActivityCapture
                 'created_by' => $authenticatedActor->id,
                 'updated_by' => $authenticatedActor->id,
             ]);
+            $status = $this->statusFromCompletion($data);
+            $timestamp = now();
+            $activity->forceFill([
+                'status' => $status,
+                'started_at' => $activity->started_at ?? $timestamp,
+                'completed_at' => $status === 'completed' ? $timestamp : null,
+                'updated_by' => $authenticatedActor->id,
+            ])->save();
             MaintenanceActivityEvent::create([
                 'maintenance_activity_id' => $activity->id,
                 'maintenance_activity_progress_id' => $progress->id,
@@ -129,11 +141,61 @@ class MaintenanceActivityCapture
                     'execution_date' => $progress->execution_date->toDateString(),
                     'quantity' => $progress->quantity,
                     'maintenance_period_id' => $period->id,
+                    'status' => $activity->status,
+                    'completed_at' => $activity->completed_at?->toDateTimeString(),
                 ],
                 'created_by' => $authenticatedActor->id,
             ]);
 
             return $progress;
         });
+    }
+
+    public function complete(User $actor, int $serviceId, int $activityId): MaintenanceActivity
+    {
+        return DB::transaction(function () use ($actor, $serviceId, $activityId): MaintenanceActivity {
+            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+            $authenticatedActor = User::query()->findOrFail($actor->id);
+            Gate::forUser($authenticatedActor)->authorize('operate', [$service, 'maintenance.activity.create']);
+            $activity = $service->activities()->lockForUpdate()->findOrFail($activityId);
+            if (! in_array($activity->status, ['pending', 'in_progress'], true)) {
+                throw ValidationException::withMessages(['activity' => 'La actividad ya está completada.']);
+            }
+
+            $progress = $activity->progresses()->orderByDesc('execution_date')->orderByDesc('id')->lockForUpdate()->firstOrFail();
+            $period = MaintenancePeriod::query()->lockForUpdate()->findOrFail($progress->maintenance_period_id);
+            if ($period->status !== MaintenancePeriodStatus::Open) {
+                throw ValidationException::withMessages(['period' => 'La actividad sólo se puede finalizar con su último periodo abierto.']);
+            }
+
+            $previousStatus = $activity->status;
+            $timestamp = now();
+            $activity->forceFill([
+                'status' => 'completed',
+                'started_at' => $activity->started_at ?? $timestamp,
+                'completed_at' => $timestamp,
+                'updated_by' => $authenticatedActor->id,
+            ])->save();
+            MaintenanceActivityEvent::create([
+                'maintenance_activity_id' => $activity->id,
+                'operation' => 'completed',
+                'before_values' => ['status' => $previousStatus],
+                'after_values' => ['status' => $activity->status, 'completed_at' => $activity->completed_at?->toDateTimeString()],
+                'created_by' => $authenticatedActor->id,
+            ]);
+
+            return $activity;
+        });
+    }
+
+    /** @param array<string, mixed> $data */
+    private function statusFromCompletion(array $data): string
+    {
+        $completion = $data['completion'] ?? 'completed';
+        if (! in_array($completion, ['completed', 'in_progress'], true)) {
+            throw ValidationException::withMessages(['completion' => 'Indique si el trabajo quedó terminado o continuará otro día.']);
+        }
+
+        return $completion;
     }
 }

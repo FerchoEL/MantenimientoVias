@@ -17,6 +17,7 @@ use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -73,6 +74,7 @@ class ActivitiesRelationManager extends RelationManager
             Select::make('maintenance_unit_id')->label('Unidad')->searchable()->required()
                 ->options(fn (): array => MaintenanceUnit::query()->activeOrdered()->get()->mapWithKeys(fn ($unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
             TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
+            Radio::make('completion')->label('¿Terminaste este trabajo?')->options(['completed' => 'Sí, quedó terminado', 'in_progress' => 'No, continuará otro día'])->default('completed')->required()->inline(),
             Select::make('location_type')->label('Ubicación del trabajo')->options(['track' => 'Vía', 'switch' => 'Cambio de vía'])->required()->live()
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     if ($state !== 'track') {
@@ -115,7 +117,12 @@ class ActivitiesRelationManager extends RelationManager
                 TextColumn::make('concept_name')->label('Concepto')->searchable()->wrap(), TextColumn::make('suboption_name')->label('Subopción'),
                 TextColumn::make('responsible.name')->label('Responsable'),
                 TextColumn::make('status')->label('Estado')->badge()
-                    ->formatStateUsing(fn (string $state): string => $state === 'pending' ? 'Pendiente' : $state),
+                    ->formatStateUsing(fn (string $state): string => match ($state) {
+                        'pending' => 'Pendiente',
+                        'in_progress' => 'En proceso',
+                        'completed' => 'Completada',
+                        default => $state,
+                    }),
                 TextColumn::make('origin')->label('Origen')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'programmed' ? 'Programada' : 'No programada'),
                 TextColumn::make('program_item_reference')->label('Partida programada')->state(function (MaintenanceActivity $record): string {
@@ -165,7 +172,7 @@ class ActivitiesRelationManager extends RelationManager
                     }),
             ])->recordActions([
                 Action::make('addProgress')->label('Agregar avance')->modalHeading('Agregar avance')->modalSubmitActionLabel('Guardar avance')
-                    ->authorize(fn (MaintenanceActivity $record): bool => $record->status === 'pending' && (auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false))
+                    ->authorize(fn (MaintenanceActivity $record): bool => in_array($record->status, ['pending', 'in_progress'], true) && (auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false))
                     ->fillForm(fn (MaintenanceActivity $record): array => [
                         'activity_context' => $record->concept_name,
                         'unit_context' => trim($record->unit_name.' ('.$record->unit_symbol.')'),
@@ -180,11 +187,25 @@ class ActivitiesRelationManager extends RelationManager
                         TextInput::make('responsible_context')->label('Responsable de captura')->disabled()->dehydrated(false),
                         DatePicker::make('execution_date')->label('Fecha de ejecución')->required(),
                         TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
+                        Radio::make('completion')->label('¿Terminaste este trabajo?')->options(['completed' => 'Sí, quedó terminado', 'in_progress' => 'No, continuará otro día'])->default('completed')->required()->inline(),
                         Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
                     ])
                     ->action(function (MaintenanceActivity $record, array $data): void {
                         try {
                             app(MaintenanceActivityCapture::class)->addProgress(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data);
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title($exception->validator->errors()->first())->danger()->send();
+
+                            throw $exception;
+                        }
+                    }),
+                Action::make('complete')->label('Finalizar actividad')->color('success')->requiresConfirmation()
+                    ->modalHeading('Finalizar actividad')->modalDescription('Confirma que el trabajo quedó terminado. No se registrará una cantidad adicional.')
+                    ->modalSubmitActionLabel('Sí, finalizar actividad')
+                    ->authorize(fn (MaintenanceActivity $record): bool => in_array($record->status, ['pending', 'in_progress'], true) && (auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false))
+                    ->action(function (MaintenanceActivity $record): void {
+                        try {
+                            app(MaintenanceActivityCapture::class)->complete(auth()->user(), $this->getOwnerRecord()->id, $record->id);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 

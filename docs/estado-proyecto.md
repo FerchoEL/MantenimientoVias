@@ -2133,3 +2133,22 @@ actividades independientes.
 No se crearon ni ejecutaron migraciones o seeders, ni se escribieron datos en
 MariaDB operativa, ni se hizo commit o push. La suite completa queda pendiente
 para Ubuntu si excede el límite local de Codex.
+
+### MV-046 — cantidad, estado y obligatoriedad — 2026-12-01
+
+**Estado: implementado y verificado en SQLite aislada.** La captura inicial
+guarda el avance real y queda Completada por defecto o En proceso cuando el
+operador indica continuación. Un avance posterior puede mantener En proceso o
+completar la actividad; las completadas no admiten avances nuevos. Las
+actividades históricas Pendientes se pueden finalizar sin inventar cantidad,
+siempre que el último Periodo siga abierto. Cada cierre conserva transacción,
+bloqueos, autorización, snapshot, partida y cantidades planeadas, y registra su
+evento inmutable.
+
+`MaintenanceActivityCaptureTest` aprobó **67 pruebas y 448 aserciones**;
+`SupervisorPanelTest`, **5 pruebas y 27 aserciones**. Se validaron cantidades
+positivas con máximo dos decimales, desbordamiento, aislamiento de Supervisor,
+Periodo cerrado, estados traducidos y las acciones Filament. No se crearon ni
+ejecutaron migraciones o seeders, ni se escribieron datos en MariaDB operativa,
+ni se hizo commit o push. La evidencia obligatoria permanece fuera de esta fase,
+para MV-053.
