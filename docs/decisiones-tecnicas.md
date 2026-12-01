@@ -816,6 +816,12 @@ Responsable funcional: usuario responsable del proyecto. Una actividad lógica p
 
 La continuación reautoriza la operación sobre el Servicio, bloquea Servicio y actividad, verifica pertenencia y estado `pending`, y resuelve el Periodo abierto de la fecha mediante la lógica existente. Para Supervisores, la fecha debe estar dentro de una asignación activa al Servicio. No se modifican actividad, Programa, snapshots, cantidades planeadas, origen, motivo ni estados. El total mostrado es la suma de cantidades ejecutadas de sus avances; no representa cantidad planeada. No se requieren tablas ni migraciones.
 
+## MV-045 — vínculo histórico de actividad con Programa — 2026-11-30
+
+Responsable funcional: usuario responsable del proyecto. La actividad programada conserva obligatoriamente la partida vigente del mismo Servicio y su snapshot al momento de captura; una actividad sin partida conserva la justificación de desviación ya aprobada. Una partida puede asociarse a varias actividades independientes. Reprogramar o cancelar una partida no reescribe la actividad ni sus avances, y la FK restrictiva conserva el enlace histórico.
+
+El historial de Actividades muestra la partida desde los valores históricos de la actividad (identificador, código y descripción) y «Sin partida programada» cuando corresponde. No consulta los datos reprogramados por fila ni crea un módulo, pantalla, tabla, migración, evento, estado o total nuevo.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

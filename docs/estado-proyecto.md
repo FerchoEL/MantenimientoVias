@@ -2119,3 +2119,17 @@ continuidad en otro Periodo abierto, rechazo de Periodo cerrado, aislamiento de
 Servicio/actividad y acción Filament. No se crearon ni ejecutaron migraciones o
 seeders, ni se escribieron datos en MariaDB operativa, ni se hizo commit o push.
 La suite completa queda pendiente para Ubuntu si excede el límite local de Codex.
+
+### MV-045 — vínculo histórico de actividad con Programa — 2026-11-30
+
+**Estado: implementado y verificado en SQLite aislada.** Se confirmó que la
+captura ya limita la partida al Programa activo del mismo Servicio bajo bloqueo,
+conserva su FK restrictiva, revisión, cantidad planeada y snapshot, y que los
+avances nuevos no modifican esos datos. El historial de Actividades ahora muestra
+la referencia histórica de la partida o «Sin partida programada», sin consultar
+valores reprogramados ni introducir N+1. Una partida puede conservar varias
+actividades independientes.
+
+No se crearon ni ejecutaron migraciones o seeders, ni se escribieron datos en
+MariaDB operativa, ni se hizo commit o push. La suite completa queda pendiente
+para Ubuntu si excede el límite local de Codex.

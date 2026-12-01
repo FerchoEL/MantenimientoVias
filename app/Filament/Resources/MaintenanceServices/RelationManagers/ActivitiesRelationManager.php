@@ -118,6 +118,20 @@ class ActivitiesRelationManager extends RelationManager
                     ->formatStateUsing(fn (string $state): string => $state === 'pending' ? 'Pendiente' : $state),
                 TextColumn::make('origin')->label('Origen')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'programmed' ? 'Programada' : 'No programada'),
+                TextColumn::make('program_item_reference')->label('Partida programada')->state(function (MaintenanceActivity $record): string {
+                    if ($record->maintenance_work_program_item_id === null) {
+                        return 'Sin partida programada';
+                    }
+
+                    $snapshot = $record->program_snapshot ?? [];
+                    $reference = trim(collect([
+                        'Partida #'.$record->maintenance_work_program_item_id,
+                        $snapshot['concept_code'] ?? $record->concept_code,
+                        $snapshot['concept_name'] ?? $record->concept_name,
+                    ])->filter()->implode(' — '));
+
+                    return $reference;
+                })->wrap(),
                 TextColumn::make('quantity')->label('Última cantidad')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->sortByDesc('execution_date')->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
                 TextColumn::make('total_executed')->label('Total acumulado')->state(fn (MaintenanceActivity $record): string => number_format((float) $record->progresses->sum('quantity'), 2).' '.$record->unit_symbol),
                 TextColumn::make('location')->label('Vía/Cambio')->state(fn (MaintenanceActivity $record): string => $record->track?->name

@@ -10,6 +10,7 @@ use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceS
 use App\MaintenanceActivityCapture;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
+use App\MaintenanceWorkProgram as MaintenanceWorkProgramLifecycle;
 use App\MaintenanceWorkProgramStatus;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
@@ -241,6 +242,30 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->create($actor, $service, $item);
     }
 
+    public function test_reprogramming_and_cancelling_an_item_preserve_its_captured_activity(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+        $activity = $this->create($actor, $service, $item);
+        $snapshot = $activity->program_snapshot;
+        $plannedQuantity = $activity->planned_quantity_reference;
+
+        app(MaintenanceWorkProgramLifecycle::class)->save($actor, $service->id, [
+            'quantity' => '99.00',
+            'reprogramming_reason' => 'Ajuste autorizado de cantidad planeada.',
+        ], $item->id);
+        app(MaintenanceWorkProgramLifecycle::class)->cancel($actor, $service->id, $item->id, 'Partida cancelada posteriormente.');
+
+        $historicalActivity = $activity->fresh();
+
+        $this->assertSame($item->id, $historicalActivity->maintenance_work_program_item_id);
+        $this->assertSame($snapshot, $historicalActivity->program_snapshot);
+        $this->assertSame((string) $plannedQuantity, (string) $historicalActivity->planned_quantity_reference);
+        $this->assertSame(1, $historicalActivity->progresses()->count());
+        $this->assertSame('cancelled', $item->fresh()->status);
+    }
+
     public function test_foreign_item_is_not_found_through_the_service_boundary(): void
     {
         $actor = $this->actor();
@@ -301,6 +326,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
             ->assertCanSeeTableRecords([$activity])
             ->assertSee('No programada')
+            ->assertSee('Sin partida programada')
             ->assertSee('Condición detectada durante inspección.');
     }
 
@@ -445,6 +471,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->assertSee('Vía principal')
             ->assertSee('Tramo A')
             ->assertSee('Programada')
+            ->assertSee('Partida #'.$item->id)
             ->assertSee('Pendiente');
 
         $this->assertSame('pending', $service->activities()->sole()->status);
