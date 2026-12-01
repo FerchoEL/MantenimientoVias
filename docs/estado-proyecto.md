@@ -2101,3 +2101,21 @@ partidas ni datos históricos. El formulario y el historial compartidos por
 Se reutilizaron las columnas existentes de MV-040; no se creó ni ejecutó una
 migración, seeder, operación sobre MariaDB, commit ni push. Pendiente: ejecutar
 la suite completa en Ubuntu si supera el límite local de Codex.
+
+### MV-044 — ejecución de actividades durante varios días — 2026-11-30
+
+**Estado: implementado y verificado en SQLite aislada.** Se agregó
+`MaintenanceActivityCapture::addProgress()`, que mantiene la actividad lógica y
+crea un nuevo avance y evento dentro de una transacción. La operación vuelve a
+autorizar al actor, bloquea Servicio y actividad, valida el Periodo abierto de la
+fecha y conserva la asignación de Supervisor para dicha fecha. El formulario
+compartido de Actividades incorpora «Agregar avance» con contexto no editable,
+fecha, cantidad y observaciones; el historial muestra sus avances, responsable,
+observaciones y total acumulado. No se alteran snapshots, cantidades planeadas,
+origen, motivo ni el estado temporal `pending`.
+
+`MaintenanceActivityCaptureTest` aprobó **56 pruebas y 395 aserciones**, incluidas
+continuidad en otro Periodo abierto, rechazo de Periodo cerrado, aislamiento de
+Servicio/actividad y acción Filament. No se crearon ni ejecutaron migraciones o
+seeders, ni se escribieron datos en MariaDB operativa, ni se hizo commit o push.
+La suite completa queda pendiente para Ubuntu si excede el límite local de Codex.

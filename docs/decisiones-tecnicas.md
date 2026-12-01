@@ -810,6 +810,12 @@ Responsable funcional: usuario responsable del proyecto. El origen de una activi
 
 Se reutilizan `maintenance_activities.origin`, `maintenance_work_program_item_id` y `deviation_reason` (`TEXT` nullable), por lo que no se agrega migración ni se cambia el snapshot del Programa. El evento de creación conserva el origen y, cuando existe, el motivo; los registros históricos no se modifican. La regla se aplica desde ambos paneles que reutilizan el mismo formulario de captura.
 
+## MV-044 — ejecución de actividades durante varios días — 2026-11-30
+
+Responsable funcional: usuario responsable del proyecto. Una actividad lógica puede recibir avances diarios adicionales sin fusionarse con otra actividad, aunque compartan concepto, ubicación o fecha. La captura inicial sigue creando una actividad, su primer avance y su evento; «Agregar avance» crea exclusivamente otro `maintenance_activity_progresses` y un evento `progress_added`.
+
+La continuación reautoriza la operación sobre el Servicio, bloquea Servicio y actividad, verifica pertenencia y estado `pending`, y resuelve el Periodo abierto de la fecha mediante la lógica existente. Para Supervisores, la fecha debe estar dentro de una asignación activa al Servicio. No se modifican actividad, Programa, snapshots, cantidades planeadas, origen, motivo ni estados. El total mostrado es la suma de cantidades ejecutadas de sus avances; no representa cantidad planeada. No se requieren tablas ni migraciones.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

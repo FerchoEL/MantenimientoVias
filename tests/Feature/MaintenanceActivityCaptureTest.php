@@ -11,6 +11,7 @@ use App\MaintenanceActivityCapture;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
 use App\MaintenanceWorkProgramStatus;
+use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
@@ -22,7 +23,9 @@ use App\Models\Track;
 use App\Models\TrackSection;
 use App\Models\TrackSwitch;
 use App\Models\User;
+use App\ReportFrequency;
 use Database\Seeders\RolePermissionSeeder;
+use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -62,10 +65,13 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         return MaintenanceWorkProgramItem::factory()->for($service, 'service')->create($attributes);
     }
 
-    private function create(User $actor, MaintenanceService $service, MaintenanceWorkProgramItem $item): void
+    private function create(User $actor, MaintenanceService $service, MaintenanceWorkProgramItem $item): MaintenanceActivity
     {
-        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
-        app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
+        if (! $service->periods()->exists()) {
+            MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
+        }
+
+        return app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
             'maintenance_work_program_item_id' => $item->id,
             'selected_track_id' => $item->section?->track_id,
             'track_section_id' => $item->track_section_id,
@@ -107,6 +113,106 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
 
         $this->expectException(AuthorizationException::class);
         $this->create($this->actor('Supervisor'), $service, $item);
+    }
+
+    public function test_add_progress_preserves_the_activity_and_records_dates_quantities_and_event(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $activity = $this->create($actor, $service, $this->item($service));
+
+        $progress = app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $activity->id, [
+            'execution_date' => '2026-11-06',
+            'quantity' => '7.25',
+            'notes' => 'Segundo día de trabajo.',
+        ]);
+        $activity->refresh();
+
+        $this->assertSame(1, $service->activities()->count());
+        $this->assertSame(2, $activity->progresses()->count());
+        $this->assertSame('2026-11-06', $progress->execution_date->toDateString());
+        $this->assertSame('7.25', $progress->quantity);
+        $this->assertSame(['2026-11-05', '2026-11-06'], $activity->progresses()->orderBy('execution_date')->get()->map(fn ($progress): string => $progress->execution_date->toDateString())->all());
+        $this->assertSame(19.75, (float) $activity->progresses()->sum('quantity'));
+        $this->assertSame(1, $activity->events()->where('operation', 'progress_added')->count());
+        $this->assertSame((string) $activity->planned_quantity_reference, (string) $activity->fresh()->planned_quantity_reference);
+    }
+
+    public function test_add_progress_does_not_fuse_independent_activities_with_the_same_concept(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+
+        $first = $this->create($actor, $service, $item);
+        $second = $this->create($actor, $service, $item);
+        app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $first->id, [
+            'execution_date' => '2026-11-06',
+            'quantity' => '2.00',
+        ]);
+
+        $this->assertSame(2, $service->activities()->count());
+        $this->assertSame(2, $first->fresh()->progresses()->count());
+        $this->assertSame(1, $second->fresh()->progresses()->count());
+    }
+
+    public function test_add_progress_can_continue_the_same_activity_in_another_open_period(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service(['report_frequency' => ReportFrequency::None]);
+        $firstPeriod = MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-07', 'status' => MaintenancePeriodStatus::Open]);
+        $secondPeriod = MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-08', 'end_date' => '2026-11-14', 'status' => MaintenancePeriodStatus::Open]);
+        $activity = $this->create($actor, $service, $this->item($service));
+
+        $progress = app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $activity->id, [
+            'execution_date' => '2026-11-10',
+            'quantity' => '3.00',
+        ]);
+
+        $this->assertSame($firstPeriod->id, $activity->progresses()->whereDate('execution_date', '2026-11-05')->sole()->maintenance_period_id);
+        $this->assertSame($secondPeriod->id, $progress->maintenance_period_id);
+        $this->assertSame(2, $activity->progresses()->count());
+    }
+
+    public function test_supervisor_cannot_add_progress_to_another_service_or_manipulate_an_activity_id(): void
+    {
+        $administrator = $this->actor();
+        $supervisor = $this->actor('Supervisor');
+        $service = $this->service();
+        $foreignService = $this->service();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($supervisor)->for($service, 'service')->create(['start_date' => '2020-01-01', 'end_date' => null]);
+        $activity = $this->create($administrator, $service, $this->item($service));
+        $foreignActivity = $this->create($administrator, $foreignService, $this->item($foreignService));
+
+        try {
+            app(MaintenanceActivityCapture::class)->addProgress($supervisor, $service->id, $foreignActivity->id, [
+                'execution_date' => '2026-11-06',
+                'quantity' => '1.00',
+            ]);
+            $this->fail('A foreign activity identifier was accepted.');
+        } catch (ModelNotFoundException) {
+            $this->assertSame(1, $activity->fresh()->progresses()->count());
+        }
+
+        $this->expectException(AuthorizationException::class);
+        app(MaintenanceActivityCapture::class)->addProgress($supervisor, $foreignService->id, $foreignActivity->id, [
+            'execution_date' => '2026-11-06',
+            'quantity' => '1.00',
+        ]);
+    }
+
+    public function test_add_progress_rejects_a_closed_period_without_creating_records(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $activity = $this->create($actor, $service, $this->item($service));
+        $service->periods()->sole()->update(['status' => MaintenancePeriodStatus::Closed]);
+
+        $this->expectException(ValidationException::class);
+        app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $activity->id, [
+            'execution_date' => '2026-11-06',
+            'quantity' => '1.00',
+        ]);
     }
 
     public function test_draft_program_is_rejected(): void
@@ -342,6 +448,29 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->assertSee('Pendiente');
 
         $this->assertSame('pending', $service->activities()->sole()->status);
+    }
+
+    public function test_filament_add_progress_shows_the_activity_context_and_history(): void
+    {
+        $actor = $this->actor();
+        $this->actingAs($actor);
+        $service = $this->service();
+        $activity = $this->create($actor, $service, $this->item($service));
+
+        $manager = Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class]);
+        $manager->assertActionVisible(TestAction::make('addProgress')->table($activity))
+            ->callAction(TestAction::make('addProgress')->table($activity), data: [
+                'execution_date' => '2026-11-06',
+                'quantity' => '5.50',
+                'notes' => 'Avance del segundo día.',
+            ])
+            ->assertHasNoFormErrors()
+            ->assertCanSeeTableRecords([$activity])
+            ->assertSee('Total acumulado')
+            ->assertSee('18.00')
+            ->assertSee('Avance del segundo día.');
+
+        $this->assertSame(2, $activity->fresh()->progresses()->count());
     }
 
     public function test_assigned_supervisor_uses_its_operational_service_screen_to_capture_an_activity(): void

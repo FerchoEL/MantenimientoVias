@@ -14,6 +14,7 @@ use App\Models\TrackSection;
 use App\Models\TrackSwitch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -85,6 +86,54 @@ class MaintenanceActivityCapture
             MaintenanceActivityEvent::create(['maintenance_activity_id' => $activity->id, 'maintenance_activity_progress_id' => $progress->id, 'operation' => 'created', 'after_values' => array_filter(['status' => 'pending', 'origin' => $activity->origin, 'deviation_reason' => $activity->deviation_reason], fn (mixed $value): bool => $value !== null), 'created_by' => $actor->id]);
 
             return $activity;
+        });
+    }
+
+    /** @param array<string, mixed> $data */
+    public function addProgress(User $actor, int $serviceId, int $activityId, array $data): MaintenanceActivityProgress
+    {
+        return DB::transaction(function () use ($actor, $serviceId, $activityId, $data): MaintenanceActivityProgress {
+            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+            $authenticatedActor = User::query()->findOrFail($actor->id);
+            Gate::forUser($authenticatedActor)->authorize('operate', [$service, 'maintenance.activity.create']);
+            $activity = $service->activities()->lockForUpdate()->findOrFail($activityId);
+            if ($activity->status !== 'pending') {
+                throw ValidationException::withMessages(['activity' => 'La actividad no admite nuevos avances.']);
+            }
+
+            $date = CarbonImmutable::parse($data['execution_date'] ?? now())->startOfDay();
+            if ($authenticatedActor->hasRole('Supervisor', 'web') && ! $service->supervisorAssignments()
+                ->where('user_id', $authenticatedActor->id)
+                ->where('active', true)
+                ->whereDate('start_date', '<=', $date)
+                ->where(fn (Builder $query): Builder => $query->whereNull('end_date')->orWhereDate('end_date', '>=', $date))
+                ->exists()) {
+                throw ValidationException::withMessages(['execution_date' => 'La fecha debe estar dentro de una asignación vigente del Supervisor.']);
+            }
+
+            $period = app(MaintenancePeriodLifecycle::class)->findOrOpenForCapture($service, $date, $authenticatedActor);
+            $progress = $activity->progresses()->create([
+                'maintenance_period_id' => $period->id,
+                'execution_date' => $date,
+                'quantity' => $data['quantity'],
+                'captured_by' => $authenticatedActor->id,
+                'notes' => $data['notes'] ?? null,
+                'created_by' => $authenticatedActor->id,
+                'updated_by' => $authenticatedActor->id,
+            ]);
+            MaintenanceActivityEvent::create([
+                'maintenance_activity_id' => $activity->id,
+                'maintenance_activity_progress_id' => $progress->id,
+                'operation' => 'progress_added',
+                'after_values' => [
+                    'execution_date' => $progress->execution_date->toDateString(),
+                    'quantity' => $progress->quantity,
+                    'maintenance_period_id' => $period->id,
+                ],
+                'created_by' => $authenticatedActor->id,
+            ]);
+
+            return $progress;
         });
     }
 }

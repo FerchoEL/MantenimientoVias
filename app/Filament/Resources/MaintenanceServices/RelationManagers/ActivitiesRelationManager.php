@@ -108,22 +108,29 @@ class ActivitiesRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses', 'track', 'section.track', 'trackSwitch'])
-            ->orderByDesc(MaintenanceActivityProgress::query()->select('execution_date')->whereColumn('maintenance_activity_id', 'maintenance_activities.id')->limit(1)))
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses.capturer', 'track', 'section.track', 'trackSwitch'])
+            ->orderByDesc(MaintenanceActivityProgress::query()->select('execution_date')->whereColumn('maintenance_activity_id', 'maintenance_activities.id')->orderByDesc('execution_date')->orderByDesc('id')->limit(1)))
             ->columns([
-                TextColumn::make('execution_date')->label('Fecha')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->execution_date?->format('d/m/Y')),
+                TextColumn::make('execution_date')->label('Último avance')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->sortByDesc('execution_date')->first()?->execution_date?->format('d/m/Y')),
                 TextColumn::make('concept_name')->label('Concepto')->searchable()->wrap(), TextColumn::make('suboption_name')->label('Subopción'),
                 TextColumn::make('responsible.name')->label('Responsable'),
                 TextColumn::make('status')->label('Estado')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'pending' ? 'Pendiente' : $state),
                 TextColumn::make('origin')->label('Origen')->badge()
                     ->formatStateUsing(fn (string $state): string => $state === 'programmed' ? 'Programada' : 'No programada'),
-                TextColumn::make('quantity')->label('Cantidad realizada')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
+                TextColumn::make('quantity')->label('Última cantidad')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->sortByDesc('execution_date')->first()?->quantity), TextColumn::make('unit_symbol')->label('Unidad'),
+                TextColumn::make('total_executed')->label('Total acumulado')->state(fn (MaintenanceActivity $record): string => number_format((float) $record->progresses->sum('quantity'), 2).' '.$record->unit_symbol),
                 TextColumn::make('location')->label('Vía/Cambio')->state(fn (MaintenanceActivity $record): string => $record->track?->name
                     ?? $record->section?->track->name
                     ?? $record->trackSwitch?->name
                     ?? 'Sin ubicación histórica'),
                 TextColumn::make('section')->label('Tramo')->state(fn (MaintenanceActivity $record): ?string => $record->section?->name),
+                TextColumn::make('progresses')->label('Avances')->state(fn (MaintenanceActivity $record): array => $record->progresses->sortBy('execution_date')->map(fn (MaintenanceActivityProgress $progress): string => collect([
+                    $progress->execution_date->format('d/m/Y'),
+                    number_format((float) $progress->quantity, 2).' '.$record->unit_symbol,
+                    $progress->capturer?->name,
+                    $progress->notes,
+                ])->filter()->implode(' — '))->values()->all())->listWithLineBreaks()->wrap(),
                 TextColumn::make('deviation_reason')->label('Motivo de desviación')->wrap(),
                 TextColumn::make('notes')->label('Observaciones')->wrap()->toggleable(),
             ])
@@ -142,6 +149,34 @@ class ActivitiesRelationManager extends RelationManager
                             throw $exception;
                         }
                     }),
-            ])->recordActions([])->toolbarActions([]);
+            ])->recordActions([
+                Action::make('addProgress')->label('Agregar avance')->modalHeading('Agregar avance')->modalSubmitActionLabel('Guardar avance')
+                    ->authorize(fn (MaintenanceActivity $record): bool => $record->status === 'pending' && (auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false))
+                    ->fillForm(fn (MaintenanceActivity $record): array => [
+                        'activity_context' => $record->concept_name,
+                        'unit_context' => trim($record->unit_name.' ('.$record->unit_symbol.')'),
+                        'location_context' => $record->track_name ?? $record->track_section_name ?? $record->track_switch_name ?? 'Sin ubicación histórica',
+                        'responsible_context' => auth()->user()?->name,
+                        'execution_date' => now()->toDateString(),
+                    ])
+                    ->schema([
+                        TextInput::make('activity_context')->label('Actividad')->disabled()->dehydrated(false),
+                        TextInput::make('unit_context')->label('Unidad')->disabled()->dehydrated(false),
+                        TextInput::make('location_context')->label('Ubicación')->disabled()->dehydrated(false),
+                        TextInput::make('responsible_context')->label('Responsable de captura')->disabled()->dehydrated(false),
+                        DatePicker::make('execution_date')->label('Fecha de ejecución')->required(),
+                        TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
+                        Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
+                    ])
+                    ->action(function (MaintenanceActivity $record, array $data): void {
+                        try {
+                            app(MaintenanceActivityCapture::class)->addProgress(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data);
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title($exception->validator->errors()->first())->danger()->send();
+
+                            throw $exception;
+                        }
+                    }),
+            ])->toolbarActions([]);
     }
 }
