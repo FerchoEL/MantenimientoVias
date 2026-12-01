@@ -830,6 +830,14 @@ Responsable funcional: usuario responsable del proyecto. La captura diaria regis
 
 No se agregan tablas, migraciones, evidencias, fotografías, revisiones ni aprobaciones. La obligatoriedad de evidencias para una actividad completada queda expresamente para MV-053; no se exige en esta fase.
 
+## MV-047 — persistencia privada de evidencias — 2026-12-01
+
+Responsable funcional: usuario responsable del proyecto. Cada fotografía se registra en `maintenance_activity_evidences`, vinculada de forma obligatoria y restrictiva a una actividad, uno de sus avances y el usuario que la registró. Servicio, Planta, Periodo y fecha se derivan de las relaciones existentes; no se materializan. La aplicación rechaza un avance de otra actividad y rutas que no correspondan al prefijo interno de sus IDs; la base impide referencias inexistentes y que una combinación `(disk, path)` se use por más de una evidencia.
+
+Las evidencias almacenan solamente metadatos y una ruta relativa: `disk`, `path`, nombre original, MIME, bytes, dimensiones opcionales y orden. `MAINTENANCE_EVIDENCE_DISK` selecciona el predeterminado `local`, cuyo root ya es privado; puede configurarse posteriormente como `gcs` sin reinterpretar las filas existentes, porque cada fila conserva su disk real. La ruta se genera en servidor como `maintenance/services/{service_id}/activities/{activity_id}/progress/{progress_id}/{uuid}.{extension}`; no incorpora nombre original, fecha, personas, Planta ni URL pública.
+
+MV-047 no realiza carga, lectura/descarga, autorización de endpoint, conversión, miniaturas, selección de seis fotos, eliminación, sustitución ni obligatoriedad para completar actividades. MV-048 deberá reutilizar `MaintenanceActivityEvidencePath`, autorizar el Servicio mediante la Policy de actividad antes de escribir o leer, validar el archivo real y persistir sólo el disk/ruta devueltos por la estrategia. MV-049 a MV-052 resolverán consulta, procesamiento, selección y entrega autorizada según corresponda; MV-053 decidirá el requisito de evidencia al cierre.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

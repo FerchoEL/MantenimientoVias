@@ -70,6 +70,11 @@ class MaintenanceActivityProgress extends Model
         return $this->hasMany(MaintenanceActivityEvent::class);
     }
 
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(MaintenanceActivityEvidence::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     protected function casts(): array
     {
         return ['execution_date' => 'date', 'quantity' => 'decimal:2'];

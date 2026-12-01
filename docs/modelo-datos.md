@@ -650,6 +650,12 @@ maintenance_activities representa el trabajo lógico ejecutado por Servicio y pu
 
 El renglón diario del reporte se representa por `maintenance_activity_progresses`: fecha, cantidad real y Periodo. `maintenance_activities` conserva la identidad, contexto y snapshots; puede no tener partida para trabajo no programado, usando los catálogos existentes. El esquema actual no representa varias ubicaciones en un mismo renglón ni material/inventario; esas decisiones no se inventan en esta fase.
 
+## MV-047 — evidencias fotográficas
+
+`maintenance_activity_evidences` conserva una fotografía por fila mediante las FKs restrictivas `maintenance_activity_id`, `maintenance_activity_progress_id` y `uploaded_by`. Servicio, Planta, Periodo y fecha se resuelven desde la actividad y su avance: no se duplican. Conserva `disk`, ruta relativa, nombre original, MIME declarado, tamaño, dimensiones opcionales y orden; no almacena BLOB, base64 ni URL pública. MV-048 validará el contenido real del archivo antes de persistir ese MIME. La aplicación valida que el avance pertenezca a la actividad y que la ruta esté dentro del prefijo interno de ese avance; la base protege las referencias y la combinación única `(disk, path)` impide asociar el mismo objeto a dos evidencias.
+
+La ruta se construye en servidor como `maintenance/services/{service_id}/activities/{activity_id}/progress/{progress_id}/{uuid}.{extension}`. El disk por fila permite conservar objetos existentes si el predeterminado cambia de `local` privado a `gcs`; no migra archivos. No se crean rutas de miniatura/optimizado hasta MV-050, ni selección para PDF, descarga, carga, sustitución o borrado. La evidencia todavía no condiciona el cierre de una actividad: esa regla permanece en MV-053.
+
 ### MV-042 — ubicación real
 
 Toda actividad diaria nueva debe conservar un `track_section_id` junto con su Vía derivada, o un `track_switch_id`; ninguna referencia representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. No se permite la captura general ni sin ubicación; los registros históricos existentes no se modifican. Los nombres históricos de ubicación ya existentes se conservan en la actividad.

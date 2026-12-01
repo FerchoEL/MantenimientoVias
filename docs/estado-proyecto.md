@@ -2152,3 +2152,17 @@ Periodo cerrado, estados traducidos y las acciones Filament. No se crearon ni
 ejecutaron migraciones o seeders, ni se escribieron datos en MariaDB operativa,
 ni se hizo commit o push. La evidencia obligatoria permanece fuera de esta fase,
 para MV-053.
+
+### MV-047 — modelo y ruta de evidencias — 2026-12-01
+
+**Estado: implementado y pendiente de migración operativa.** Se agregó la estructura
+persistente `maintenance_activity_evidences`, con FKs restrictivas a actividad,
+avance y usuario, metadatos de un archivo y unicidad por `(disk, path)`. La ruta
+relativa segura se genera con IDs internos y UUID; el disk configurable de
+evidencias usa por defecto `local` privado y cada fila preserva su disk real.
+No se accedió a GCS, no se almacenaron URLs públicas ni se modificó la captura,
+avances, estados, Programa o Periodos. La carga, lectura autorizada, procesamiento,
+selección para reporte, eliminación/sustitución y obligatoriedad al completar
+permanecen en MV-048 a MV-053. `MaintenanceActivityEvidenceTest` aprobó **8
+pruebas y 22 aserciones** en SQLite aislada; no se ejecutaron migraciones ni
+operaciones sobre MariaDB operativa.

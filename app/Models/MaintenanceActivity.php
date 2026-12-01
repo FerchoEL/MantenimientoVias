@@ -151,6 +151,11 @@ class MaintenanceActivity extends Model
         return $this->hasMany(MaintenanceActivityEvent::class);
     }
 
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(MaintenanceActivityEvidence::class)->orderBy('sort_order')->orderBy('id');
+    }
+
     protected function casts(): array
     {
         return ['planned_quantity_reference' => 'decimal:2', 'program_snapshot' => 'array', 'started_at' => 'datetime', 'completed_at' => 'datetime', 'cancelled_at' => 'datetime'];
