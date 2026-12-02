@@ -3,6 +3,7 @@
 namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 
 use App\MaintenanceActivityCapture;
+use App\MaintenanceActivityEvidenceUpload;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenanceActivityProgress;
@@ -17,6 +18,8 @@ use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
+use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
@@ -30,6 +33,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
 class ActivitiesRelationManager extends RelationManager
@@ -110,7 +114,7 @@ class ActivitiesRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses.capturer', 'track', 'section.track', 'trackSwitch'])
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses.capturer', 'progresses.evidences', 'track', 'section.track', 'trackSwitch'])
             ->orderByDesc(MaintenanceActivityProgress::query()->select('execution_date')->whereColumn('maintenance_activity_id', 'maintenance_activities.id')->orderByDesc('execution_date')->orderByDesc('id')->limit(1)))
             ->columns([
                 TextColumn::make('execution_date')->label('Último avance')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->sortByDesc('execution_date')->first()?->execution_date?->format('d/m/Y')),
@@ -171,6 +175,73 @@ class ActivitiesRelationManager extends RelationManager
                         }
                     }),
             ])->recordActions([
+                Action::make('addPhotos')->label('Agregar fotografías')->modalHeading('Agregar fotografías')->modalSubmitActionLabel('Guardar fotografías')
+                    ->authorize(fn (MaintenanceActivity $record): bool => auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false)
+                    ->fillForm(fn (MaintenanceActivity $record): array => [
+                        'activity_context' => $record->concept_name,
+                        'service_context' => $this->getOwnerRecord()->name,
+                    ])
+                    ->schema([
+                        TextInput::make('activity_context')->label('Actividad')->disabled()->dehydrated(false),
+                        TextInput::make('service_context')->label('Servicio')->disabled()->dehydrated(false),
+                        Select::make('maintenance_activity_progress_id')->label('Avance')->required()->live()
+                            ->options(fn (MaintenanceActivity $record): array => $record->progresses()->with(['capturer', 'evidences'])->orderByDesc('execution_date')->orderByDesc('id')->get()->mapWithKeys(fn (MaintenanceActivityProgress $progress): array => [$progress->id => collect([
+                                $progress->execution_date->format('d/m/Y'),
+                                number_format((float) $progress->quantity, 2).' '.$record->unit_symbol,
+                                $progress->capturer?->name,
+                                $progress->evidences->count().' de 2 fotografías',
+                            ])->filter()->implode(' — ')])->all()),
+                        Placeholder::make('photo_capacity')->label('Capacidad disponible')->content(function (MaintenanceActivity $record, Get $get): string {
+                            $progress = $record->progresses()->withCount('evidences')->find($get('maintenance_activity_progress_id'));
+                            $activityCount = $record->evidences()->count();
+
+                            return $progress === null
+                                ? 'Seleccione un avance para consultar su capacidad.'
+                                : sprintf('Avance: %d de 2. Actividad: %d de 4 fotografías.', $progress->evidences_count, $activityCount);
+                        }),
+                        FileUpload::make('photos')->label('Fotografías')->multiple()->required()->maxFiles(2)
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                            ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
+                            ->storeFiles(false)->helperText('JPEG, PNG o WebP; máximo 10 MiB por fotografía. Los límites definitivos se validan al guardar.'),
+                    ])
+                    ->action(function (MaintenanceActivity $record, array $data): void {
+                        try {
+                            app(MaintenanceActivityEvidenceUpload::class)->upload(
+                                auth()->user(),
+                                $this->getOwnerRecord()->id,
+                                $record->id,
+                                (int) $data['maintenance_activity_progress_id'],
+                                array_values($data['photos'] ?? []),
+                            );
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title($exception->validator->errors()->first())->danger()->send();
+
+                            throw $exception;
+                        }
+                    }),
+                Action::make('viewPhotos')->label('Ver fotografías')->modalHeading('Fotografías de la actividad')->modalSubmitAction(false)->modalCancelActionLabel('Cerrar')
+                    ->authorize(fn (MaintenanceActivity $record): bool => auth()->user()?->can('view', $record) ?? false)
+                    ->schema([
+                        Placeholder::make('photo_capacity')->label('Capacidad')->content(fn (MaintenanceActivity $record): string => sprintf('%d de 4 fotografías utilizadas.', $record->evidences()->count())),
+                        Placeholder::make('photos')->label('Fotografías registradas')->content(function (MaintenanceActivity $record): HtmlString {
+                            $photos = $record->evidences()->with(['progress', 'uploadedBy'])->orderBy('created_at')->get();
+                            if ($photos->isEmpty()) {
+                                return new HtmlString('Esta actividad no tiene fotografías registradas.');
+                            }
+
+                            $links = $photos->map(fn ($evidence): string => sprintf(
+                                '<p><a href="%s" target="_blank" rel="noopener">Fotografía %d — avance %s, %s %s — %s</a></p>',
+                                e(route('maintenance-activity-evidences.show', $evidence)),
+                                $evidence->id,
+                                e($evidence->progress->execution_date->format('d/m/Y')),
+                                number_format((float) $evidence->progress->quantity, 2),
+                                e($record->unit_symbol),
+                                e($evidence->uploadedBy->name),
+                            ))->implode('');
+
+                            return new HtmlString($links);
+                        }),
+                    ]),
                 Action::make('addProgress')->label('Agregar avance')->modalHeading('Agregar avance')->modalSubmitActionLabel('Guardar avance')
                     ->authorize(fn (MaintenanceActivity $record): bool => in_array($record->status, ['pending', 'in_progress'], true) && (auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false))
                     ->fillForm(fn (MaintenanceActivity $record): array => [

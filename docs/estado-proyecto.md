@@ -2166,3 +2166,24 @@ selección para reporte, eliminación/sustitución y obligatoriedad al completar
 permanecen en MV-048 a MV-053. `MaintenanceActivityEvidenceTest` aprobó **8
 pruebas y 22 aserciones** en SQLite aislada; no se ejecutaron migraciones ni
 operaciones sobre MariaDB operativa.
+
+### MV-048 — carga múltiple y consulta privada — 2026-12-01
+
+**Estado: implementado y pendiente de migración operativa de MV-047.** La acción
+«Agregar fotografías» del historial de Actividades permite seleccionar el avance,
+cargar uno o dos archivos y registrar JPEG/PNG/WebP de hasta 10 MiB en el disk
+privado configurado. El servidor reautoriza, bloquea la actividad, vuelve a contar
+los límites de dos por avance y cuatro por actividad, y limpia únicamente objetos
+nuevos si falla Storage o la base. La ruta de consulta autenticada no recibe paths
+del navegador, no publica el storage y aplica la Policy de la actividad.
+
+Actividades completadas pueden recibir evidencia si el Servicio está activo, el
+Periodo del avance continúa abierto y la asignación del Supervisor era vigente en
+la fecha ejecutada. No cambian estados, cantidades, Programa, avances ni eventos.
+No se accedió a GCS ni MariaDB operativa. La concurrencia InnoDB requiere la
+instancia MariaDB aislada opt-in, no configurada durante esta verificación; SQLite
+no demuestra el bloqueo pesimista. Quedan para MV-049 a MV-053 procesamiento,
+miniaturas, optimización, selección de reporte, retención y obligatoriedad.
+`MaintenanceActivityEvidence*` aprobó **22 pruebas y 94 aserciones** en SQLite
+aislada; las pruebas de regresión `MaintenanceActivity` aprobaron **89 pruebas y
+542 aserciones**.

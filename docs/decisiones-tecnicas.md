@@ -838,6 +838,14 @@ Las evidencias almacenan solamente metadatos y una ruta relativa: `disk`, `path`
 
 MV-047 no realiza carga, lectura/descarga, autorización de endpoint, conversión, miniaturas, selección de seis fotos, eliminación, sustitución ni obligatoriedad para completar actividades. MV-048 deberá reutilizar `MaintenanceActivityEvidencePath`, autorizar el Servicio mediante la Policy de actividad antes de escribir o leer, validar el archivo real y persistir sólo el disk/ruta devueltos por la estrategia. MV-049 a MV-052 resolverán consulta, procesamiento, selección y entrega autorizada según corresponda; MV-053 decidirá el requisito de evidencia al cierre.
 
+## MV-048 — carga y consulta privada de evidencias — 2026-12-01
+
+Responsable funcional: usuario responsable del proyecto. La acción «Agregar fotografías» se integra al historial existente de Actividades y permite elegir expresamente uno de los avances de la actividad. La carga sólo admite JPEG, PNG o WebP cuyo contenido, MIME, extensión, tamaño y dimensiones sean verificables; el máximo por archivo es 10 MiB mediante `MAINTENANCE_EVIDENCE_MAX_UPLOAD_KILOBYTES`. La ruta, disk, actividad, avance y usuario provienen exclusivamente del servidor.
+
+Cada operación admite una o dos fotografías. Bajo la transacción y bloqueo de Servicio, actividad, avance y Periodo, se vuelven a contar las filas persistidas: el avance admite como máximo dos y la actividad cuatro, sumando todos sus avances. Si cualquier límite, archivo, autorización o escritura falla, se rechaza el lote completo y se eliminan sólo las rutas UUID nuevas de ese intento; no se alteran estados, cantidades, Programa ni avances. No se crea auditoría adicional porque el sistema de eventos existente no contempla una operación de evidencia.
+
+El Servicio debe permanecer operable, el Periodo del avance abierto y el Supervisor debe contar con asignación vigente en la fecha de ejecución del avance. Una actividad completada puede recibir fotografías bajo esas mismas condiciones. «Ver fotografías» lista enlaces a una ruta Laravel autenticada, que vuelve a autorizar la actividad, usa el disk/ruta persistidos y responde sin caché público. No se habilitan borrado, sustitución, WebP de salida, miniaturas, selección de reporte ni evidencia obligatoria; corresponden a MV-049 a MV-053. La comprobación de espera/concurrencia InnoDB queda pendiente de ejecutar contra la instancia MariaDB aislada opt-in, pues SQLite no reproduce `lockForUpdate`.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el
