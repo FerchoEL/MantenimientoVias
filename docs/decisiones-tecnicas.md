@@ -854,6 +854,14 @@ Para JPEG, cuando EXIF declara orientación válida 2–8, PHP GD aplica la refl
 
 No se modifican evidencias históricas ni se incorporan conversión sistemática a WebP, escala, compresión, miniaturas, GCS o procesamiento asíncrono: esos cambios continúan en MV-050. Los límites de dos fotografías por avance, cuatro por actividad y 10 MiB de entrada no cambian.
 
+## FIX-MV-048-01 — carga integrada en captura y avances — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. «Registrar actividad diaria» y «Agregar avance» incorporan fotografías opcionales en el mismo formulario, sin sustituir «Agregar fotografías» ni «Ver fotografías». Una captura nueva asocia las evidencias exclusivamente con su primer avance recién creado; un avance posterior las asocia exclusivamente con el avance que esa operación devuelve. El navegador no aporta un identificador de avance nuevo.
+
+La operación integrada reutiliza `MaintenanceActivityCapture` y `MaintenanceActivityEvidenceUpload`: la transacción exterior abarca actividad o avance, evento y metadatos de evidencia; el servicio de evidencias conserva su reautorización, bloqueos, validación de contenido, normalización, límites y limpieza de rutas UUID nuevas. Si una fotografía, Storage o la fila de evidencia falla, se revierte la captura o el avance nuevos y se limpian sólo los archivos creados durante ese intento. Las operaciones sin fotografías conservan su contrato existente.
+
+Los límites siguen siendo máximo dos fotografías por avance y cuatro por actividad, también revalidados en servidor bajo bloqueo. La interfaz indica la capacidad de la actividad, limita la selección por avance y deshabilita nuevas cargas integradas cuando ya hay cuatro evidencias, sin bloquear el registro de un avance sin fotografías. No se exige evidencia al completar; esa decisión permanece para MV-053. No se agregan tablas, migraciones, permisos, estados, procesamiento WebP, miniaturas, GCS, eliminación ni sustitución.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

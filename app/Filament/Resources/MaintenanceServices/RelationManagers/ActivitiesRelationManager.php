@@ -26,6 +26,7 @@ use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
+use Filament\Schemas\Components\Section;
 use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
@@ -118,6 +119,12 @@ class ActivitiesRelationManager extends RelationManager
             Textarea::make('deviation_reason')->label('Motivo de actividad no programada')->visible(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
                 ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))->maxLength(65535)->columnSpanFull(),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
+            Section::make('Evidencias fotográficas')->schema([
+                FileUpload::make('photos')->label('Fotografías')->multiple()->maxFiles(2)
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                    ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
+                    ->storeFiles(false)->helperText('Opcional: hasta 2 fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo.'),
+            ])->columnSpanFull(),
         ]);
     }
 
@@ -176,7 +183,10 @@ class ActivitiesRelationManager extends RelationManager
                     ->authorize(fn (): bool => auth()->user()?->can('create', [MaintenanceActivity::class, $this->getOwnerRecord()]) ?? false)
                     ->using(function (array $data): MaintenanceActivity {
                         try {
-                            return app(MaintenanceActivityCapture::class)->create(auth()->user(), $this->getOwnerRecord()->id, $data);
+                            $photos = array_values($data['photos'] ?? []);
+                            unset($data['photos']);
+
+                            return app(MaintenanceActivityCapture::class)->createWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $data, $photos);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 
@@ -269,10 +279,23 @@ class ActivitiesRelationManager extends RelationManager
                         TextInput::make('quantity')->label('Cantidad realizada')->numeric()->required()->minValue(0.01)->step(0.01),
                         Radio::make('completion')->label('¿Terminaste este trabajo?')->options(['completed' => 'Sí, quedó terminado', 'in_progress' => 'No, continuará otro día'])->default('completed')->required()->inline(),
                         Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
+                        Section::make('Evidencias fotográficas')->schema([
+                            Placeholder::make('photo_capacity')->label('Capacidad disponible')->content(fn (MaintenanceActivity $record): string => sprintf('%d de 4 fotografías utilizadas.', $record->evidences()->count())),
+                            FileUpload::make('photos')->label('Fotografías')->multiple()->maxFiles(function (MaintenanceActivity $record): int {
+                                return $record->evidences()->count() === 3 ? 1 : 2;
+                            })
+                                ->disabled(fn (MaintenanceActivity $record): bool => $record->evidences()->count() >= 4)
+                                ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                                ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
+                                ->storeFiles(false)->helperText('Opcional: hasta 2 fotografías por avance. El máximo de la actividad es 4.'),
+                        ])->columnSpanFull(),
                     ])
                     ->action(function (MaintenanceActivity $record, array $data): void {
                         try {
-                            app(MaintenanceActivityCapture::class)->addProgress(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data);
+                            $photos = array_values($data['photos'] ?? []);
+                            unset($data['photos']);
+
+                            app(MaintenanceActivityCapture::class)->addProgressWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data, $photos);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 

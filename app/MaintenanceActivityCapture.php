@@ -16,12 +16,32 @@ use App\Models\TrackSwitch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class MaintenanceActivityCapture
 {
+    /** @param array<string, mixed> $data
+     * @param  array<int, UploadedFile>  $photos
+     */
+    public function createWithPhotos(User $actor, int $serviceId, array $data, array $photos): MaintenanceActivity
+    {
+        if ($photos === []) {
+            return $this->create($actor, $serviceId, $data);
+        }
+
+        return DB::transaction(function () use ($actor, $serviceId, $data, $photos): MaintenanceActivity {
+            $activity = $this->create($actor, $serviceId, $data);
+            $progress = $activity->progresses()->orderByDesc('id')->firstOrFail();
+
+            app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $serviceId, $activity->id, $progress->id, $photos);
+
+            return $activity;
+        });
+    }
+
     /** @param array<string, mixed> $data */
     public function create(User $actor, int $serviceId, array $data): MaintenanceActivity
     {
@@ -146,6 +166,24 @@ class MaintenanceActivityCapture
                 ],
                 'created_by' => $authenticatedActor->id,
             ]);
+
+            return $progress;
+        });
+    }
+
+    /** @param array<string, mixed> $data
+     * @param  array<int, UploadedFile>  $photos
+     */
+    public function addProgressWithPhotos(User $actor, int $serviceId, int $activityId, array $data, array $photos): MaintenanceActivityProgress
+    {
+        if ($photos === []) {
+            return $this->addProgress($actor, $serviceId, $activityId, $data);
+        }
+
+        return DB::transaction(function () use ($actor, $serviceId, $activityId, $data, $photos): MaintenanceActivityProgress {
+            $progress = $this->addProgress($actor, $serviceId, $activityId, $data);
+
+            app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $serviceId, $activityId, $progress->id, $photos);
 
             return $progress;
         });

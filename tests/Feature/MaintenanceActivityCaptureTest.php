@@ -14,6 +14,7 @@ use App\MaintenanceWorkProgram as MaintenanceWorkProgramLifecycle;
 use App\MaintenanceWorkProgramStatus;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
+use App\Models\MaintenanceActivityEvidence;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
@@ -30,7 +31,9 @@ use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -67,13 +70,14 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         return MaintenanceWorkProgramItem::factory()->for($service, 'service')->create($attributes);
     }
 
-    private function create(User $actor, MaintenanceService $service, MaintenanceWorkProgramItem $item, string $completion = 'completed'): MaintenanceActivity
+    /** @param array<int, UploadedFile> $photos */
+    private function create(User $actor, MaintenanceService $service, MaintenanceWorkProgramItem $item, string $completion = 'completed', array $photos = []): MaintenanceActivity
     {
         if (! $service->periods()->exists()) {
             MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
         }
 
-        return app(MaintenanceActivityCapture::class)->create($actor, $service->id, [
+        return app(MaintenanceActivityCapture::class)->createWithPhotos($actor, $service->id, [
             'maintenance_work_program_item_id' => $item->id,
             'selected_track_id' => $item->section?->track_id,
             'track_section_id' => $item->track_section_id,
@@ -83,7 +87,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             'execution_date' => '2026-11-05',
             'quantity' => '12.50',
             'completion' => $completion,
-        ]);
+        ], $photos);
     }
 
     public function test_authorized_administrator_creates_a_snapshotted_activity_progress_and_event(): void
@@ -110,6 +114,78 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->assertNull($activity->track_switch_id);
         $this->assertSame((string) $item->quantity, (string) $item->fresh()->quantity);
         $this->assertDatabaseCount('maintenance_periods', 1);
+    }
+
+    public function test_capture_with_photos_associates_them_with_its_first_progress_without_duplicates(): void
+    {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+
+        $activity = $this->create($actor, $service, $item, 'in_progress', [
+            UploadedFile::fake()->image('inicio-uno.jpg', 40, 20),
+            UploadedFile::fake()->image('inicio-dos.png', 30, 10),
+        ]);
+        $progress = $activity->progresses()->sole();
+
+        $this->assertSame(1, $service->activities()->count());
+        $this->assertSame(1, $activity->progresses()->count());
+        $this->assertSame('in_progress', $activity->status);
+        $this->assertSame(2, $progress->evidences()->count());
+        $this->assertSame(2, $activity->evidences()->count());
+        $this->assertSame($progress->id, $activity->evidences()->first()->maintenance_activity_progress_id);
+        $this->assertSame($actor->id, $activity->evidences()->first()->uploaded_by);
+        Storage::disk('evidence')->assertExists($activity->evidences()->pluck('path')->all());
+    }
+
+    public function test_capture_reverts_its_activity_and_progress_when_an_integrated_photo_cannot_be_persisted(): void
+    {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+        MaintenanceActivityEvidence::saving(function (): void {
+            throw new \RuntimeException('Simulated evidence persistence failure.');
+        });
+
+        try {
+            $this->create($actor, $service, $item, 'completed', [UploadedFile::fake()->image('fallida.jpg', 20, 10)]);
+            $this->fail('The integrated capture accepted a failed evidence.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('photos', $exception->errors());
+        }
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertDatabaseCount('maintenance_activity_progresses', 0);
+        $this->assertDatabaseCount('maintenance_activity_events', 0);
+        Storage::disk('evidence')->assertEmpty();
+    }
+
+    public function test_capture_rejects_more_than_two_photos_without_creating_records(): void
+    {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+
+        try {
+            $this->create($actor, $service, $item, 'completed', [
+                UploadedFile::fake()->image('uno.jpg', 20, 10),
+                UploadedFile::fake()->image('dos.jpg', 20, 10),
+                UploadedFile::fake()->image('tres.jpg', 20, 10),
+            ]);
+            $this->fail('The integrated capture accepted more than two photos.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('photos', $exception->errors());
+        }
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertDatabaseCount('maintenance_activity_progresses', 0);
+        Storage::disk('evidence')->assertEmpty();
     }
 
     public function test_initial_capture_uses_completed_by_default_and_can_continue_in_progress(): void
@@ -167,6 +243,34 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->assertSame(1, $activity->events()->where('operation', 'progress_added')->count());
         $this->assertSame('in_progress', $activity->status);
         $this->assertSame((string) $activity->planned_quantity_reference, (string) $activity->fresh()->planned_quantity_reference);
+    }
+
+    public function test_add_progress_with_photos_links_them_only_to_the_new_progress(): void
+    {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
+        $actor = $this->actor();
+        $service = $this->service();
+        $activity = $this->create($actor, $service, $this->item($service), 'in_progress');
+        $firstProgress = $activity->progresses()->sole();
+
+        $progress = app(MaintenanceActivityCapture::class)->addProgressWithPhotos($actor, $service->id, $activity->id, [
+            'execution_date' => '2026-11-06',
+            'quantity' => '7.25',
+            'notes' => 'Segundo día de trabajo.',
+            'completion' => 'completed',
+        ], [
+            UploadedFile::fake()->image('avance-uno.jpg', 40, 20),
+            UploadedFile::fake()->image('avance-dos.png', 30, 10),
+        ]);
+
+        $this->assertSame(1, $service->activities()->count());
+        $this->assertSame(2, $activity->fresh()->progresses()->count());
+        $this->assertSame(0, $firstProgress->evidences()->count());
+        $this->assertSame(2, $progress->evidences()->count());
+        $this->assertSame(2, $activity->evidences()->count());
+        $this->assertSame(19.75, (float) $activity->progresses()->sum('quantity'));
+        $this->assertSame('completed', $activity->fresh()->status);
     }
 
     public function test_add_progress_does_not_fuse_independent_activities_with_the_same_concept(): void
@@ -622,6 +726,8 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
 
     public function test_filament_capture_preloads_a_program_item_and_lists_the_saved_activity(): void
     {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
         $actor = $this->actor();
         $this->actingAs($actor);
         $service = $this->service();
@@ -643,6 +749,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->set('mountedActions.0.data.execution_date', '2026-11-05')
             ->set('mountedActions.0.data.quantity', '4.50')
             ->set('mountedActions.0.data.responsible_id', $actor->id)
+            ->set('mountedActions.0.data.photos', [UploadedFile::fake()->image('formulario.jpg', 20, 10)])
             ->callMountedAction()
             ->assertHasNoFormErrors();
 
@@ -654,10 +761,13 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->assertSee('Completada');
 
         $this->assertSame('completed', $service->activities()->sole()->status);
+        $this->assertSame(1, $service->activities()->sole()->progresses()->sole()->evidences()->count());
     }
 
     public function test_filament_add_progress_shows_the_activity_context_and_history(): void
     {
+        Storage::fake('evidence');
+        config(['maintenance.evidence.disk' => 'evidence']);
         $actor = $this->actor();
         $this->actingAs($actor);
         $service = $this->service();
@@ -672,6 +782,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
                 'quantity' => '5.50',
                 'completion' => 'completed',
                 'notes' => 'Avance del segundo día.',
+                'photos' => [UploadedFile::fake()->image('avance-formulario.jpg', 20, 10)],
             ])
             ->assertHasNoFormErrors()
             ->assertCanSeeTableRecords([$activity])
@@ -681,6 +792,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
             ->assertSee('Avance del segundo día.');
 
         $this->assertSame(2, $activity->fresh()->progresses()->count());
+        $this->assertSame(1, $activity->fresh()->progresses()->orderByDesc('id')->firstOrFail()->evidences()->count());
     }
 
     public function test_assigned_supervisor_uses_its_operational_service_screen_to_capture_an_activity(): void

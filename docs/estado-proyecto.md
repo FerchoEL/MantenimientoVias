@@ -2202,3 +2202,27 @@ La prueba dirigida `MaintenanceActivityEvidenceUploadTest` aprobó **17 pruebas 
 134 aserciones**: incluye JPEG reales con EXIF 1–8, sus dimensiones finales,
 transparencia PNG y el límite de píxeles. Conversión a WebP, redimensionamiento,
 compresión y miniaturas permanecen explícitamente para MV-050.
+
+### FIX-MV-048-01 — evidencias durante captura y avance — 2026-12-02
+
+**Estado: implementado y verificado en SQLite aislada.** Los formularios compartidos
+de «Registrar actividad diaria» y «Agregar avance» incluyen la sección opcional
+«Evidencias fotográficas». La captura integrada reutiliza los servicios existentes:
+al crear actividad toma su primer avance recién creado; al agregar avance usa el
+avance devuelto por la operación. Las fotografías quedan vinculadas únicamente a
+ese avance y conservan usuario autenticado, disk privado, ruta UUID, inspección,
+normalización y límites de MV-048/MV-049. «Agregar fotografías» y «Ver fotografías»
+permanecen disponibles para la carga y consulta posteriores.
+
+Los límites siguen siendo dos fotografías por avance y cuatro por actividad. El
+formulario permite trabajo sin imágenes, muestra la capacidad acumulada y deshabilita
+la carga integrada al llegar a cuatro, sin impedir un avance sin fotografías. Una
+transacción exterior revierte actividad o avance, sus eventos y sus metadatos si la
+carga falla; el servicio de evidencia elimina únicamente los archivos nuevos de ese
+intento. No se exige evidencia para completar: sigue pendiente MV-053.
+
+Pruebas dirigidas: `MaintenanceActivityEvidence*`, **25 pruebas y 156 aserciones**;
+`MaintenanceActivityCapture`, **34 pruebas y 199 aserciones**, aprobadas. No se
+ejecutaron migraciones, seeders operativos, escrituras en MariaDB operativa, GCS,
+commit ni push. La comprobación de concurrencia InnoDB continúa pendiente en MariaDB
+aislada; SQLite no demuestra bloqueos pesimistas.
