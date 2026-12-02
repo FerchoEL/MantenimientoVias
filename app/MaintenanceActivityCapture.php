@@ -44,8 +44,8 @@ class MaintenanceActivityCapture
                 throw ValidationException::withMessages(['maintenance_activity_concept_id' => 'Seleccione un concepto y unidad activos.']);
             }
             $suboptionId = $item?->maintenance_activity_suboption_id ?? ($data['maintenance_activity_suboption_id'] ?? null);
-            $trackId = array_key_exists('track_id', $data) ? $data['track_id'] : $item?->track_id;
             $sectionId = array_key_exists('track_section_id', $data) ? $data['track_section_id'] : $item?->track_section_id;
+            $trackId = array_key_exists('track_id', $data) ? $data['track_id'] : ($sectionId === null ? $item?->track_id : null);
             $switchId = array_key_exists('track_switch_id', $data) ? $data['track_switch_id'] : $item?->track_switch_id;
             $selectedTrackId = $data['selected_track_id'] ?? null;
             if ($suboptionId !== null && ! MaintenanceActivitySuboption::query()->whereKey($suboptionId)->where('maintenance_activity_concept_id', $conceptId)->where('active', true)->exists()) {

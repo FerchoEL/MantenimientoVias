@@ -55,8 +55,8 @@ class ActivitiesRelationManager extends RelationManager
                 ->options(fn (): array => $this->getOwnerRecord()->workProgramItems()->where('status', 'planned')->orderBy('sort_order')->get()->mapWithKeys(fn (MaintenanceWorkProgramItem $item): array => [$item->id => trim(($item->concept_code ? $item->concept_code.' — ' : '').$item->concept_name)])->all())
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     $item = MaintenanceWorkProgramItem::query()->find($state);
-                    $set('maintenance_activity_concept_id', $item?->maintenance_activity_concept_id);
-                    $set('maintenance_activity_suboption_id', $item?->maintenance_activity_suboption_id);
+                    $set('maintenance_activity_concept_id', null);
+                    $set('maintenance_activity_suboption_id', null);
                     $set('maintenance_unit_id', $item?->maintenance_unit_id);
                     $set('location_type', $item?->track_switch_id ? 'switch' : ($item?->track_id || $item?->track_section_id ? 'track' : null));
                     $set('selected_track_id', $item?->track_id ?? $item?->section?->track_id);
@@ -67,6 +67,7 @@ class ActivitiesRelationManager extends RelationManager
                 }),
             Select::make('maintenance_activity_concept_id')->label('Concepto no programado')->searchable()->live()
                 ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
+                ->visible(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
                 ->options(fn (): array => MaintenanceActivityConcept::query()->activeOrdered()->get()->mapWithKeys(fn ($concept): array => [$concept->id => trim(($concept->code ? $concept->code.' — ' : '').$concept->name)])->all())
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
                     $set('maintenance_activity_suboption_id', null);
@@ -93,8 +94,9 @@ class ActivitiesRelationManager extends RelationManager
             Select::make('selected_track_id')->label('Vía')->searchable()->live()->required(fn (Get $get): bool => $get('location_type') === 'track')->visible(fn (Get $get): bool => $get('location_type') === 'track')
                 ->options(fn (): array => Track::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all())
                 ->afterStateUpdated(function (Set $set, mixed $state): void {
-                    $set('track_id', $state);
+                    $set('track_id', null);
                     $set('track_section_id', null);
+                    $set('track_switch_id', null);
                 }),
             Select::make('track_section_id')->label('Tramo')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'track')->visible(fn (Get $get): bool => $get('location_type') === 'track')
                 ->options(fn (Get $get): array => TrackSection::query()->where('track_id', $get('selected_track_id'))->where('active', true)->orderBy('name')->pluck('name', 'id')->all())
@@ -104,7 +106,14 @@ class ActivitiesRelationManager extends RelationManager
                     }
                 }),
             Select::make('track_switch_id')->label('Cambio de vía')->searchable()->required(fn (Get $get): bool => $get('location_type') === 'switch')->visible(fn (Get $get): bool => $get('location_type') === 'switch')
-                ->options(fn (): array => TrackSwitch::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all()),
+                ->options(fn (): array => TrackSwitch::query()->where('plant_id', $this->getOwnerRecord()->plant_id)->where('active', true)->orderBy('name')->pluck('name', 'id')->all())
+                ->afterStateUpdated(function (Set $set, mixed $state): void {
+                    if ($state !== null) {
+                        $set('selected_track_id', null);
+                        $set('track_id', null);
+                        $set('track_section_id', null);
+                    }
+                }),
             Select::make('responsible_id')->label('Responsable')->required()->default(fn (): ?int => auth()->id())->searchable()->options(fn (): array => User::query()->orderBy('name')->pluck('name', 'id')->all()),
             Textarea::make('deviation_reason')->label('Motivo de actividad no programada')->visible(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))
                 ->required(fn (Get $get): bool => blank($get('maintenance_work_program_item_id')))->maxLength(65535)->columnSpanFull(),

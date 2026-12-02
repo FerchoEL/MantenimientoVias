@@ -90,7 +90,9 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
     {
         $actor = $this->actor();
         $service = $this->service();
-        $item = $this->item($service);
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $item = $this->item($service, attributes: ['track_id' => $track->id, 'track_section_id' => $section->id]);
         $this->create($actor, $service, $item);
         $activity = $service->activities()->sole();
 
@@ -103,6 +105,9 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->assertSame('programmed', $activity->origin);
         $this->assertNull($activity->deviation_reason);
         $this->assertSame('completed', $activity->status);
+        $this->assertNull($activity->track_id);
+        $this->assertSame($section->id, $activity->track_section_id);
+        $this->assertNull($activity->track_switch_id);
         $this->assertSame((string) $item->quantity, (string) $item->fresh()->quantity);
         $this->assertDatabaseCount('maintenance_periods', 1);
     }
@@ -111,13 +116,17 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
     {
         $actor = $this->actor();
         $service = $this->service();
-        $item = $this->item($service);
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+        $item = $this->item($service, attributes: ['track_switch_id' => $switch->id]);
 
         $completed = $this->create($actor, $service, $item, 'completed');
         $inProgress = $this->create($actor, $service, $item, 'in_progress');
 
         $this->assertSame('completed', $completed->status);
         $this->assertNotNull($completed->completed_at);
+        $this->assertSame($switch->id, $completed->track_switch_id);
+        $this->assertNull($completed->track_id);
+        $this->assertNull($completed->track_section_id);
         $this->assertSame('completed', $completed->events()->sole()->after_values['status']);
         $this->assertSame('in_progress', $inProgress->status);
         $this->assertNull($inProgress->completed_at);
@@ -586,6 +595,31 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $this->assertNull($activity->track_section_id);
     }
 
+    public function test_filament_location_type_changes_clear_incompatible_hidden_values(): void
+    {
+        $actor = $this->actor();
+        $this->actingAs($actor);
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
+            ->call('mountAction', 'create', [], ['table' => true])
+            ->set('mountedActions.0.data.location_type', 'track')
+            ->set('mountedActions.0.data.selected_track_id', $track->id)
+            ->set('mountedActions.0.data.track_section_id', $section->id)
+            ->assertSet('mountedActions.0.data.track_id', null)
+            ->assertSet('mountedActions.0.data.track_switch_id', null)
+            ->set('mountedActions.0.data.location_type', 'switch')
+            ->assertSet('mountedActions.0.data.selected_track_id', null)
+            ->assertSet('mountedActions.0.data.track_id', null)
+            ->assertSet('mountedActions.0.data.track_section_id', null)
+            ->set('mountedActions.0.data.track_switch_id', $switch->id)
+            ->set('mountedActions.0.data.location_type', 'track')
+            ->assertSet('mountedActions.0.data.track_switch_id', null);
+    }
+
     public function test_filament_capture_preloads_a_program_item_and_lists_the_saved_activity(): void
     {
         $actor = $this->actor();
@@ -593,14 +627,14 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         $service = $this->service();
         $track = Track::factory()->for($service->plant)->create(['name' => 'Vía principal']);
         $section = TrackSection::factory()->for($track)->create(['name' => 'Tramo A']);
-        $item = $this->item($service, attributes: ['track_section_id' => $section->id]);
+        $item = $this->item($service, attributes: ['track_id' => $track->id, 'track_section_id' => $section->id]);
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
         $manager = Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class]);
 
         $manager->call('mountAction', 'create', [], ['table' => true])
             ->set('mountedActions.0.data.deviation_reason', 'Motivo temporal')
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
-            ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)
+            ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', null)
             ->assertSet('mountedActions.0.data.maintenance_unit_id', $item->maintenance_unit_id)
             ->assertSet('mountedActions.0.data.location_type', 'track')
             ->assertSet('mountedActions.0.data.selected_track_id', $track->id)
@@ -661,7 +695,7 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($plannedService, 'service')->create();
         $track = Track::factory()->for($service->plant)->create(['name' => 'Vía operativa']);
         $section = TrackSection::factory()->for($track)->create(['name' => 'Tramo operativo']);
-        $item = $this->item($service, attributes: ['track_section_id' => $section->id]);
+        $item = $this->item($service, attributes: ['track_id' => $track->id, 'track_section_id' => $section->id]);
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
 
         $this->assertSame('Mis servicios activos', SupervisorMaintenanceServiceResource::getNavigationLabel());
@@ -677,8 +711,8 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class])
             ->call('mountAction', 'create', [], ['table' => true])
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)
-            ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', $item->maintenance_activity_concept_id)
-            ->assertSet('mountedActions.0.data.maintenance_activity_suboption_id', $item->maintenance_activity_suboption_id)
+            ->assertSet('mountedActions.0.data.maintenance_activity_concept_id', null)
+            ->assertSet('mountedActions.0.data.maintenance_activity_suboption_id', null)
             ->assertSet('mountedActions.0.data.maintenance_unit_id', $item->maintenance_unit_id)
             ->assertSet('mountedActions.0.data.selected_track_id', $track->id)
             ->assertSet('mountedActions.0.data.track_section_id', $section->id)
