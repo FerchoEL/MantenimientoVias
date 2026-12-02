@@ -846,6 +846,14 @@ Cada operación admite una o dos fotografías. Bajo la transacción y bloqueo de
 
 El Servicio debe permanecer operable, el Periodo del avance abierto y el Supervisor debe contar con asignación vigente en la fecha de ejecución del avance. Una actividad completada puede recibir fotografías bajo esas mismas condiciones. «Ver fotografías» lista enlaces a una ruta Laravel autenticada, que vuelve a autorizar la actividad, usa el disk/ruta persistidos y responde sin caché público. No se habilitan borrado, sustitución, WebP de salida, miniaturas, selección de reporte ni evidencia obligatoria; corresponden a MV-049 a MV-053. La comprobación de espera/concurrencia InnoDB queda pendiente de ejecutar contra la instancia MariaDB aislada opt-in, pues SQLite no reproduce `lockForUpdate`.
 
+## MV-049 — orientación y dimensiones de evidencias — 2026-12-01
+
+Responsable funcional: usuario responsable del proyecto. Se conserva el flujo y el disk privado de MV-048. Antes de decodificar una evidencia, la aplicación verifica sus dimensiones reales con `getimagesize`, MIME real con `finfo` y un máximo técnico configurable de **24 000 000 píxeles** (`MAINTENANCE_EVIDENCE_MAX_PIXELS`), para impedir que una imagen pequeña en bytes fuerce una decodificación insegura. No existe resolución mínima de negocio ni se redimensiona.
+
+Para JPEG, cuando EXIF declara orientación válida 2–8, PHP GD aplica la reflexión y/o giro correspondiente, reescribe sólo ese archivo a JPEG con calidad 100 y descarta el EXIF que provocaría una segunda transformación. Se vuelven a leer MIME, bytes, ancho y alto del archivo temporal resultante antes de almacenarlo y persistir sus metadatos. La orientación 1, EXIF ausente o inválido no reescribe la imagen. PNG y WebP permanecen sin recodificación, con su transparencia y contenido originales. Esto requiere las extensiones PHP `exif` y `gd`; si faltan al procesar un JPEG que requiere corrección, la carga se rechaza sin filas ni objetos definitivos.
+
+No se modifican evidencias históricas ni se incorporan conversión sistemática a WebP, escala, compresión, miniaturas, GCS o procesamiento asíncrono: esos cambios continúan en MV-050. Los límites de dos fotografías por avance, cuatro por actividad y 10 MiB de entrada no cambian.
+
 ## MV-041-S — interfaz operativa de captura diaria para Supervisores — 2026-11-27
 
 La interfaz operativa del Supervisor reutiliza el Resource de Servicios y el

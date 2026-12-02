@@ -6,6 +6,7 @@ return [
     'evidence' => [
         'disk' => env('MAINTENANCE_EVIDENCE_DISK', 'local'),
         'max_upload_kilobytes' => (int) env('MAINTENANCE_EVIDENCE_MAX_UPLOAD_KILOBYTES', 10240),
+        'max_pixels' => (int) env('MAINTENANCE_EVIDENCE_MAX_PIXELS', 24000000),
     ],
 
     'sketch' => [

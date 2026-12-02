@@ -155,6 +155,85 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         Storage::disk('evidence')->assertExists($evidence->path);
     }
 
+    public function test_normalizes_all_supported_jpeg_exif_orientations_and_persists_final_dimensions(): void
+    {
+        $expectedCorners = [
+            1 => ['red', 'green', 'blue', 'yellow'],
+            2 => ['green', 'red', 'yellow', 'blue'],
+            3 => ['yellow', 'blue', 'green', 'red'],
+            4 => ['blue', 'yellow', 'red', 'green'],
+            5 => ['red', 'blue', 'green', 'yellow'],
+            6 => ['blue', 'red', 'yellow', 'green'],
+            7 => ['yellow', 'green', 'blue', 'red'],
+            8 => ['green', 'yellow', 'red', 'blue'],
+        ];
+
+        foreach ($expectedCorners as $orientation => $expected) {
+            $actor = $this->actor();
+            [$service, $activity, $progress] = $this->scenario();
+            $upload = $this->orientedJpeg($orientation);
+
+            try {
+                $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [$upload])->sole();
+            } finally {
+                @unlink($upload->getRealPath());
+            }
+
+            $storedPath = Storage::disk('evidence')->path($evidence->path);
+            $dimensions = getimagesize($storedPath);
+
+            $this->assertSame('image/jpeg', $evidence->mime_type);
+            $this->assertSame($dimensions[0], $evidence->width);
+            $this->assertSame($dimensions[1], $evidence->height);
+            $this->assertSame($orientation >= 5 ? 80 : 120, $evidence->width);
+            $this->assertSame($orientation >= 5 ? 120 : 80, $evidence->height);
+            $this->assertSame($expected, $this->cornerColors($storedPath));
+            if ($orientation > 1) {
+                $this->assertArrayNotHasKey('Orientation', @exif_read_data($storedPath, 'IFD0', true, false)['IFD0'] ?? []);
+            }
+        }
+    }
+
+    public function test_png_transparency_and_webp_remain_unmodified_and_legible(): void
+    {
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+        $path = tempnam(sys_get_temp_dir(), 'evidence-');
+        $image = imagecreatetruecolor(20, 10);
+        imagealphablending($image, false);
+        imagesavealpha($image, true);
+        imagefill($image, 0, 0, imagecolorallocatealpha($image, 0, 0, 0, 127));
+        imagepng($image, $path);
+        imagedestroy($image);
+
+        try {
+            $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [new UploadedFile($path, 'transparente.png', 'image/png', null, true)])->sole();
+        } finally {
+            @unlink($path);
+        }
+
+        $stored = imagecreatefrompng(Storage::disk('evidence')->path($evidence->path));
+        $color = imagecolorsforindex($stored, imagecolorat($stored, 0, 0));
+        imagedestroy($stored);
+
+        $this->assertSame('image/png', $evidence->mime_type);
+        $this->assertSame(127, $color['alpha']);
+        $this->assertSame(20, $evidence->width);
+        $this->assertSame(10, $evidence->height);
+    }
+
+    public function test_rejects_images_that_exceed_the_configured_pixel_limit_before_decoding(): void
+    {
+        config(['maintenance.evidence.max_pixels' => 100]);
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+
+        $this->expectValidation('photos', fn (): Collection => app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('large-dimensions.jpg', 11, 10)]));
+
+        $this->assertSame(0, $activity->evidences()->count());
+        Storage::disk('evidence')->assertEmpty();
+    }
+
     public function test_completed_activity_accepts_photos_but_a_closed_period_does_not(): void
     {
         $actor = $this->actor();
@@ -321,5 +400,55 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         } catch (ValidationException $exception) {
             $this->assertArrayHasKey($field, $exception->errors());
         }
+    }
+
+    private function orientedJpeg(int $orientation): UploadedFile
+    {
+        $path = tempnam(sys_get_temp_dir(), 'evidence-');
+        $image = imagecreatetruecolor(120, 80);
+        $colors = [
+            'red' => imagecolorallocate($image, 255, 0, 0),
+            'green' => imagecolorallocate($image, 0, 255, 0),
+            'blue' => imagecolorallocate($image, 0, 0, 255),
+            'yellow' => imagecolorallocate($image, 255, 255, 0),
+        ];
+        imagefilledrectangle($image, 0, 0, 59, 39, $colors['red']);
+        imagefilledrectangle($image, 60, 0, 119, 39, $colors['green']);
+        imagefilledrectangle($image, 0, 40, 59, 79, $colors['blue']);
+        imagefilledrectangle($image, 60, 40, 119, 79, $colors['yellow']);
+        imagejpeg($image, $path, 100);
+        imagedestroy($image);
+
+        $jpeg = file_get_contents($path);
+        $exif = "Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00".pack('v', $orientation)."\x00\x00\x00\x00\x00\x00";
+        file_put_contents($path, substr($jpeg, 0, 2)."\xff\xe1".pack('n', strlen($exif) + 2).$exif.substr($jpeg, 2));
+
+        return new UploadedFile($path, 'oriented.jpg', 'image/jpeg', null, true);
+    }
+
+    /** @return list<string> */
+    private function cornerColors(string $path): array
+    {
+        $image = imagecreatefromjpeg($path);
+        $points = [
+            [intdiv(imagesx($image), 4), intdiv(imagesy($image), 4)],
+            [intdiv(imagesx($image) * 3, 4), intdiv(imagesy($image), 4)],
+            [intdiv(imagesx($image), 4), intdiv(imagesy($image) * 3, 4)],
+            [intdiv(imagesx($image) * 3, 4), intdiv(imagesy($image) * 3, 4)],
+        ];
+        $colors = array_map(function (array $point) use ($image): string {
+            $pixel = imagecolorsforindex($image, imagecolorat($image, $point[0], $point[1]));
+            $candidates = [
+                'red' => [255, 0, 0],
+                'green' => [0, 255, 0],
+                'blue' => [0, 0, 255],
+                'yellow' => [255, 255, 0],
+            ];
+
+            return array_key_first(collect($candidates)->sortBy(fn (array $candidate): int => ($pixel['red'] - $candidate[0]) ** 2 + ($pixel['green'] - $candidate[1]) ** 2 + ($pixel['blue'] - $candidate[2]) ** 2)->all());
+        }, $points);
+        imagedestroy($image);
+
+        return $colors;
     }
 }

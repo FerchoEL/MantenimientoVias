@@ -2187,3 +2187,18 @@ miniaturas, optimización, selección de reporte, retención y obligatoriedad.
 `MaintenanceActivityEvidence*` aprobó **22 pruebas y 94 aserciones** en SQLite
 aislada; las pruebas de regresión `MaintenanceActivity` aprobaron **89 pruebas y
 542 aserciones**.
+
+### MV-049 — orientación y dimensiones de evidencias — 2026-12-01
+
+**Estado: implementado y verificado en SQLite aislada.** Las evidencias nuevas se
+inspeccionan por contenido, dimensiones y máximo técnico configurable de 24 MP
+antes de decodificarse. JPEG con EXIF de orientación 2–8 se normaliza con las
+extensiones PHP GD y EXIF, y los metadatos almacenados se toman del JPEG definitivo;
+JPEG normal, PNG y WebP no se recodifican. Los temporales de la normalización se
+eliminan tanto en éxito como en error, sin alterar el lote transaccional ni evidencias
+históricas. No se creó migración ni se accedió a GCS o MariaDB operativa.
+
+La prueba dirigida `MaintenanceActivityEvidenceUploadTest` aprobó **17 pruebas y
+134 aserciones**: incluye JPEG reales con EXIF 1–8, sus dimensiones finales,
+transparencia PNG y el límite de píxeles. Conversión a WebP, redimensionamiento,
+compresión y miniaturas permanecen explícitamente para MV-050.

@@ -45,7 +45,7 @@ class MaintenanceActivityEvidenceUpload
                 foreach ($files as $file) {
                     $path = app(MaintenanceActivityEvidencePath::class)->forProgress($progress, $file['extension']);
                     $storedPaths[] = $path;
-                    $this->store($disk, $path, $file['upload']);
+                    $this->store($disk, $path, $file['path']);
 
                     $evidences->push(MaintenanceActivityEvidence::create([
                         'maintenance_activity_id' => $activity->id,
@@ -82,12 +82,14 @@ class MaintenanceActivityEvidenceUpload
             throw ValidationException::withMessages([
                 'photos' => 'No fue posible guardar las fotografías. Inténtelo nuevamente.',
             ]);
+        } finally {
+            $this->removeTemporaryFiles($files);
         }
     }
 
     /**
      * @param  array<int, UploadedFile>  $uploads
-     * @return list<array{upload: UploadedFile, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}>
+     * @return list<array{path: string, temporary_path: ?string, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}>
      */
     private function inspect(array $uploads): array
     {
@@ -100,11 +102,23 @@ class MaintenanceActivityEvidenceUpload
             }
         }
 
-        return array_map(fn (UploadedFile $upload): array => $this->inspectFile($upload), $uploads);
+        $files = [];
+
+        try {
+            foreach ($uploads as $upload) {
+                $files[] = $this->inspectFile($upload);
+            }
+
+            return $files;
+        } catch (Throwable $exception) {
+            $this->removeTemporaryFiles($files);
+
+            throw $exception;
+        }
     }
 
     /**
-     * @return array{upload: UploadedFile, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}
+     * @return array{path: string, temporary_path: ?string, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}
      */
     private function inspectFile(UploadedFile $upload): array
     {
@@ -130,19 +144,26 @@ class MaintenanceActivityEvidenceUpload
             throw ValidationException::withMessages(['photos' => 'Cada archivo debe ser una imagen JPEG, PNG o WebP válida.']);
         }
 
+        try {
+            $normalized = app(MaintenanceActivityEvidenceImageNormalizer::class)->normalize($path, $dimensions['mime']);
+        } catch (Throwable) {
+            throw ValidationException::withMessages(['photos' => 'Cada fotografía debe tener dimensiones técnicas válidas y una orientación procesable.']);
+        }
+
         $extension = strtolower($upload->getClientOriginalExtension());
         if (! in_array($extension, $extensions[$dimensions['mime']], true)) {
             throw ValidationException::withMessages(['photos' => 'La extensión de cada fotografía debe corresponder con su contenido.']);
         }
 
         return [
-            'upload' => $upload,
+            'path' => $normalized['path'],
+            'temporary_path' => $normalized['temporary_path'],
             'extension' => $extension === 'jpeg' ? 'jpg' : $extension,
             'original_name' => $upload->getClientOriginalName(),
-            'mime_type' => $dimensions['mime'],
-            'size_bytes' => $size,
-            'width' => (int) $dimensions[0],
-            'height' => (int) $dimensions[1],
+            'mime_type' => $normalized['mime_type'],
+            'size_bytes' => $normalized['size_bytes'],
+            'width' => $normalized['width'],
+            'height' => $normalized['height'],
         ];
     }
 
@@ -177,9 +198,9 @@ class MaintenanceActivityEvidenceUpload
         }
     }
 
-    private function store(string $disk, string $path, UploadedFile $upload): void
+    private function store(string $disk, string $path, string $sourcePath): void
     {
-        $stream = @fopen($upload->getRealPath(), 'rb');
+        $stream = @fopen($sourcePath, 'rb');
         if ($stream === false) {
             throw new RuntimeException('No fue posible leer la fotografía.');
         }
@@ -203,6 +224,16 @@ class MaintenanceActivityEvidenceUpload
                 Storage::disk($disk)->delete($path);
             } catch (Throwable) {
                 // A future retention process can reconcile a provider failure without removing historical files.
+            }
+        }
+    }
+
+    /** @param list<array{temporary_path: ?string}> $files */
+    private function removeTemporaryFiles(array $files): void
+    {
+        foreach ($files as $file) {
+            if ($file['temporary_path'] !== null && is_file($file['temporary_path'])) {
+                @unlink($file['temporary_path']);
             }
         }
     }
