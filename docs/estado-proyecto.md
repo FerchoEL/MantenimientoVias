@@ -2273,3 +2273,36 @@ lectura, comprobación de existencia y borrado sólo del objeto creado. Las prue
 aisladas `MaintenanceActivityEvidence` aprobaron **31 pruebas y 188 aserciones**;
 `MaintenanceActivityCapture` aprobó **35 pruebas y 203 aserciones**. No se
 ejecutaron migraciones, seeders, operaciones GCS reales, commit ni push.
+
+### MV-052 — consulta de imágenes y desempeño — 2026-12-02
+
+**Estado: verificado en SQLite y Storage falso; rendimiento GCS real pendiente.**
+El RelationManager compartido presenta únicamente URLs privadas: la lista de tres
+actividades con tres avances y tres evidencias no leyó `get` ni `readStream` del
+disk. Las miniaturas WebP se solicitan de forma diferida y la principal sólo al
+abrir su enlace. Principal y miniatura se transmiten desde el disk persistido de
+la evidencia; las pruebas comparan los bytes efectivamente enviados con el tamaño
+del objeto en Storage y comprueban código 200 y MIME `image/webp`. En la muestra
+WebP aislada de 20 × 10 px se transmitieron **56 bytes** para la principal y
+**58 bytes** para la miniatura; son pesos del fixture generado, no una estimación
+por resolución. La evidencia histórica sin `thumbnail_path` continúa disponible
+por su ruta principal y la ruta de miniatura devuelve 404 sin generar ni modificar
+archivos.
+
+Administrador, Jefe de supervisores y Supervisor asignado pueden consultar según
+la Policy; un Supervisor ajeno recibe 403. La prueba de invitado reveló que el
+middleware `auth` intentaba una ruta `login` inexistente y devolvía 500. Se corrigió
+la redirección de invitados al login de Filament administrativo, sin alterar roles,
+Policies ni acceso a objetos. Se precargó también `responsible` en el listado para
+evitar su consulta por fila. El escenario del historial ejecutó **35 consultas
+SQL** durante el primer render Livewire y queda protegido contra regresiones por
+la prueba dirigida; no se observaron lecturas de binarios al formar la lista.
+
+Medición reproducible en el entorno aislado: `MaintenanceActivityEvidence` terminó
+en **7.504 s** (33 pruebas, 210 aserciones) y `MaintenanceActivityCapture` en
+**10.328 s** (35 pruebas, 203 aserciones). Esas duraciones incluyen arranque de
+Laravel, fixtures, conversión de imágenes y todas las pruebas del filtro; no son
+latencia HTTP ni transferencia de GCS. El consumo de memoria y la latencia aislada
+de cada respuesta no se registraron de forma fiable con Storage falso. Tampoco se
+midió rendimiento real de GCS. No se ejecutaron migraciones, seeders operativos,
+operaciones GCS reales, cambios sobre MariaDB operativa, commit ni push.

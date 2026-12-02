@@ -22,6 +22,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use League\Flysystem\GoogleCloudStorage\UniformBucketLevelAccessVisibility;
@@ -286,6 +287,12 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($supervisor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('supervisor.jpg')])->sole();
 
         $this->assertSame($supervisor->id, $evidence->uploaded_by);
+        $this->actingAs($supervisor)->get(route('maintenance-activity-evidences.show', $evidence))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/webp');
+        $this->actingAs($supervisor)->get(route('maintenance-activity-evidences.thumbnail', $evidence))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/webp');
     }
 
     public function test_supervisor_panel_shows_the_photo_action_for_an_assigned_service(): void
@@ -339,18 +346,36 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         $upload = UploadedFile::fake()->image('private.png', 20, 10);
         $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [$upload])->sole();
 
-        $this->actingAs($actor)->get(route('maintenance-activity-evidences.show', $evidence))
+        $main = $this->actingAs($actor)->get(route('maintenance-activity-evidences.show', $evidence));
+        $main
             ->assertOk()
             ->assertHeader('content-type', 'image/webp')
             ->assertHeaderContains('cache-control', 'private')
             ->assertHeaderContains('cache-control', 'no-store')
             ->assertHeader('x-content-type-options', 'nosniff');
+        $this->assertSame(Storage::disk('evidence')->size($evidence->path), strlen($main->streamedContent()));
         $this->actingAs($this->actor('Supervisor'))->get(route('maintenance-activity-evidences.show', $evidence))->assertForbidden();
 
-        $this->actingAs($actor)->get(route('maintenance-activity-evidences.thumbnail', $evidence))
+        $this->actingAs($this->actor('Jefe de supervisores'))->get(route('maintenance-activity-evidences.show', $evidence))
             ->assertOk()
             ->assertHeader('content-type', 'image/webp');
+
+        $thumbnail = $this->actingAs($actor)->get(route('maintenance-activity-evidences.thumbnail', $evidence));
+        $thumbnail
+            ->assertOk()
+            ->assertHeader('content-type', 'image/webp');
+        $this->assertSame(Storage::disk('evidence')->size($evidence->thumbnail_path), strlen($thumbnail->streamedContent()));
         $this->actingAs($this->actor('Supervisor'))->get(route('maintenance-activity-evidences.thumbnail', $evidence))->assertForbidden();
+    }
+
+    public function test_unauthenticated_users_cannot_consult_private_evidence(): void
+    {
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+        $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('private.png', 20, 10)])->sole();
+
+        $this->get(route('maintenance-activity-evidences.show', $evidence))->assertRedirect(route('filament.admin.auth.login'));
+        $this->get(route('maintenance-activity-evidences.thumbnail', $evidence))->assertRedirect(route('filament.admin.auth.login'));
     }
 
     public function test_optimizer_resizes_main_and_thumbnail_without_upscaling(): void
@@ -448,6 +473,39 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         $this->expectValidation('photos', fn (): Collection => app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('gcs.jpg')]));
 
         $this->assertSame(0, $activity->evidences()->count());
+    }
+
+    public function test_activity_history_uses_a_bounded_number_of_queries_for_multiple_evidence_records(): void
+    {
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $actor = $this->actor();
+        [$service, $firstActivity, $firstProgress] = $this->scenario();
+        $secondActivity = MaintenanceActivity::factory()->for($service, 'service')->create();
+        $secondProgress = $this->progress($secondActivity, '2026-12-03');
+        $thirdActivity = MaintenanceActivity::factory()->for($service, 'service')->create();
+        $thirdProgress = $this->progress($thirdActivity, '2026-12-04');
+        foreach ([[$firstActivity, $firstProgress], [$secondActivity, $secondProgress], [$thirdActivity, $thirdProgress]] as [$activity, $progress]) {
+            app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('history.jpg', 40, 20)]);
+        }
+
+        $disk = Storage::disk('evidence');
+        $proxy = \Mockery::mock($disk)->makePartial();
+        $proxy->shouldNotReceive('readStream');
+        $proxy->shouldNotReceive('get');
+        Storage::set('evidence', $proxy);
+
+        DB::flushQueryLog();
+        DB::enableQueryLog();
+        try {
+            $this->actingAs($actor);
+            Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => ViewMaintenanceService::class])
+                ->assertCanSeeTableRecords([$firstActivity, $secondActivity, $thirdActivity]);
+            $queries = DB::getQueryLog();
+        } finally {
+            DB::disableQueryLog();
+        }
+
+        $this->assertLessThanOrEqual(35, count($queries));
     }
 
     public function test_relation_manager_allows_an_authorized_user_to_add_photos_to_a_selected_progress(): void

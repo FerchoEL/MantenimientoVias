@@ -130,7 +130,7 @@ class ActivitiesRelationManager extends RelationManager
 
     public function table(Table $table): Table
     {
-        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['progresses.capturer', 'progresses.evidences', 'track', 'section.track', 'trackSwitch'])
+        return $table->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['responsible', 'progresses.capturer', 'progresses.evidences', 'track', 'section.track', 'trackSwitch'])
             ->orderByDesc(MaintenanceActivityProgress::query()->select('execution_date')->whereColumn('maintenance_activity_id', 'maintenance_activities.id')->orderByDesc('execution_date')->orderByDesc('id')->limit(1)))
             ->columns([
                 TextColumn::make('execution_date')->label('Último avance')->state(fn (MaintenanceActivity $record): ?string => $record->progresses->sortByDesc('execution_date')->first()?->execution_date?->format('d/m/Y')),
