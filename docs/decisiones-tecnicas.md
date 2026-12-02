@@ -933,3 +933,11 @@ de gestión pueden crear, editar o finalizar filas existentes indicando vigencia
 no pueden borrarlas. Se reutilizan `MaintenanceServiceSupervisor`, sus validaciones
 de rol/fechas/histórico y la autorización vigente, sin una segunda relación por
 Planta o Cliente.
+
+## MV-051 — preparación de GCS para evidencias — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. La integración instalada es `spatie/laravel-google-cloud-storage` 2.4.1 sobre `league/flysystem-google-cloud-storage` 3.34.0. El disk `gcs` existente usa `League\\Flysystem\\GoogleCloudStorage\\UniformBucketLevelAccessVisibility`; el proveedor Spatie convierte `visibility_handler` a `visibilityHandler`, por lo que la configuración actual es compatible con esta versión. El handler no aplica ACL por objeto, adecuado para buckets con Uniform bucket-level access; el acceso debe administrarse mediante IAM del bucket.
+
+`MAINTENANCE_EVIDENCE_DISK` permanece en `local` por defecto y puede seleccionarse explícitamente como `gcs`. Para GCS se requiere `GOOGLE_CLOUD_STORAGE_BUCKET`; `GOOGLE_CLOUD_PROJECT_ID` y `GOOGLE_CLOUD_KEY_FILE` son opcionales cuando Application Default Credentials o identidad administrada resuelven la autenticación. Cada evidencia conserva su `disk`, `path` y `thumbnail_path`; no se trasladan ni reinterpretan las rutas locales históricas. Principal y miniatura se escriben en el mismo disk registrado, y las rutas autenticadas continúan leyendo ese disk, sin URL pública ni firmada.
+
+La identidad de la aplicación necesita, restringida al bucket de evidencias y al prefijo autorizado, `storage.objects.create`, `storage.objects.get` y `storage.objects.delete`; `storage.objects.list` sólo si se requiere listar o consultar metadatos mediante el proveedor. No se otorgan permisos para modificar IAM, buckets ni ACL. Una comprobación real posterior, con autorización y bucket de prueba aislado, deberá inicializar el disk, escribir un objeto bajo un prefijo exclusivo, leerlo, verificar su existencia y eliminar únicamente ese objeto; no forma parte de las pruebas ordinarias ni de esta actividad. El disk `gcs` sigue siendo el mismo que usan los croquis: no se modificaron su bucket, sus registros ni su configuración funcional.

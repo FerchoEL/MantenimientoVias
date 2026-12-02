@@ -26,7 +26,7 @@ class MaintenanceActivityEvidenceUpload
     public function upload(User $actor, int $serviceId, int $activityId, int $progressId, array $uploads): Collection
     {
         $files = $this->inspect($uploads);
-        $disk = (string) config('maintenance.evidence.disk');
+        $disk = $this->configuredDisk();
         $storedPaths = [];
 
         try {
@@ -225,6 +225,24 @@ class MaintenanceActivityEvidenceUpload
                 fclose($stream);
             }
         }
+    }
+
+    private function configuredDisk(): string
+    {
+        $disk = (string) config('maintenance.evidence.disk');
+        if ($disk === '') {
+            throw ValidationException::withMessages([
+                'photos' => 'El almacenamiento de evidencias configurado no está disponible.',
+            ]);
+        }
+
+        if ($disk === 'gcs' && blank(config('filesystems.disks.gcs.bucket'))) {
+            throw ValidationException::withMessages([
+                'photos' => 'El almacenamiento GCS de evidencias requiere un bucket configurado.',
+            ]);
+        }
+
+        return $disk;
     }
 
     /** @param list<string> $paths */

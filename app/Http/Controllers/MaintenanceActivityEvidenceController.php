@@ -31,7 +31,17 @@ class MaintenanceActivityEvidenceController extends Controller
         $this->authorize('view', $evidence->activity);
 
         try {
-            $stream = Storage::disk($evidence->disk)->readStream($path);
+            $disk = Storage::disk($evidence->disk);
+            $exists = $disk->exists($path);
+        } catch (Throwable) {
+            abort(503, 'No fue posible consultar la fotografía. Inténtelo nuevamente.');
+        }
+        if (! $exists) {
+            abort(404, 'La fotografía no está disponible.');
+        }
+
+        try {
+            $stream = $disk->readStream($path);
         } catch (Throwable) {
             abort(503, 'No fue posible consultar la fotografía. Inténtelo nuevamente.');
         }

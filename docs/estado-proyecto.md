@@ -2244,3 +2244,32 @@ aserciones**; `MaintenanceActivityCapture` aprobó **35 pruebas y 203 aserciones
 No se ejecutaron migraciones, seeders operativos, operaciones sobre MariaDB
 operativa, GCS, commit ni push. La suite completa queda pendiente de ejecución
 manual en Ubuntu.
+
+### MV-051 — preparación de almacenamiento GCS para evidencias — 2026-12-02
+
+**Estado: preparado y verificado con Storage falso; conectividad real pendiente.**
+Se confirmó `spatie/laravel-google-cloud-storage` **2.4.1**, Flysystem GCS
+**3.34.0** y el handler instalado
+`UniformBucketLevelAccessVisibility`. La clave `visibility_handler` de Laravel
+se transforma correctamente a `visibilityHandler` para el proveedor y evita ACL
+por objeto, por lo que es compatible con acceso uniforme administrado por IAM.
+No se instalaron ni actualizaron dependencias, ni se accedió a Google Cloud.
+
+`MAINTENANCE_EVIDENCE_DISK` continúa con valor predeterminado `local`; el ejemplo
+de entorno documenta proyecto, bucket y ruta opcional de credenciales, permitiendo
+Application Default Credentials. La carga exige bucket cuando se selecciona `gcs`.
+Principal y miniatura siguen usando el mismo disk persistido, y el controlador
+comprueba existencia y transmite en streaming desde el disk de la evidencia,
+con autorización previa. Las evidencias locales históricas permanecen consultables
+aun si futuras cargas eligen GCS. Croquis conserva su disk `gcs` existente sin
+cambio de bucket ni registros.
+
+Permisos mínimos recomendados sobre el bucket de evidencias: crear, leer y borrar
+objetos nuevos (`storage.objects.create`, `storage.objects.get`,
+`storage.objects.delete`), más `storage.objects.list` sólo si el entorno lo
+requiere para listados/metadatos. La prueba real queda explícitamente pendiente:
+debe usar bucket autorizado de pruebas, prefijo temporal exclusivo, escritura,
+lectura, comprobación de existencia y borrado sólo del objeto creado. Las pruebas
+aisladas `MaintenanceActivityEvidence` aprobaron **31 pruebas y 188 aserciones**;
+`MaintenanceActivityCapture` aprobó **35 pruebas y 203 aserciones**. No se
+ejecutaron migraciones, seeders, operaciones GCS reales, commit ni push.

@@ -24,7 +24,9 @@ use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\GoogleCloudStorage\UniformBucketLevelAccessVisibility;
 use Livewire\Livewire;
+use Spatie\GoogleCloudStorage\GoogleCloudStorageServiceProvider;
 use Tests\DatabaseTestCase;
 
 class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
@@ -34,7 +36,11 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         parent::setUp();
         $this->seed(RolePermissionSeeder::class);
         Storage::fake('evidence');
-        config(['maintenance.evidence.disk' => 'evidence', 'maintenance.evidence.max_upload_kilobytes' => 10240]);
+        config([
+            'filesystems.disks.evidence' => config('filesystems.disks.local'),
+            'maintenance.evidence.disk' => 'evidence',
+            'maintenance.evidence.max_upload_kilobytes' => 10240,
+        ]);
     }
 
     public function test_authorized_upload_stores_two_private_images_with_verified_metadata(): void
@@ -377,6 +383,71 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
             ->assertOk()
             ->assertHeader('content-type', 'image/jpeg');
         $this->actingAs($actor)->get(route('maintenance-activity-evidences.thumbnail', $evidence))->assertNotFound();
+    }
+
+    public function test_gcs_configuration_uses_the_uniform_bucket_visibility_handler(): void
+    {
+        config(['maintenance.evidence.disk' => 'local']);
+
+        $this->assertSame('local', config('maintenance.evidence.disk'));
+        $this->assertTrue(class_exists(UniformBucketLevelAccessVisibility::class));
+
+        $configuration = (new GoogleCloudStorageServiceProvider($this->app))->prepareConfig(config('filesystems.disks.gcs'));
+
+        $this->assertSame(UniformBucketLevelAccessVisibility::class, $configuration['visibilityHandler']);
+        $this->assertSame('private', $configuration['visibility']);
+    }
+
+    public function test_gcs_selection_persists_both_evidence_versions_on_the_selected_disk(): void
+    {
+        Storage::fake('gcs');
+        config([
+            'maintenance.evidence.disk' => 'gcs',
+            'filesystems.disks.gcs.bucket' => 'kpgroup-evidence-test',
+            'filesystems.disks.gcs.project_id' => 'kpgroup-test',
+        ]);
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+
+        $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('gcs.jpg', 40, 20)])->sole();
+
+        $this->assertSame('gcs', $evidence->disk);
+        Storage::disk('gcs')->assertExists($evidence->path);
+        Storage::disk('gcs')->assertExists($evidence->thumbnail_path);
+    }
+
+    public function test_historical_local_evidence_is_read_from_its_stored_disk_when_gcs_is_selected(): void
+    {
+        Storage::fake('local');
+        Storage::fake('gcs');
+        config([
+            'maintenance.evidence.disk' => 'gcs',
+            'filesystems.disks.gcs.bucket' => 'kpgroup-evidence-test',
+            'filesystems.disks.gcs.project_id' => 'kpgroup-test',
+        ]);
+        $actor = $this->actor();
+        [, $activity, $progress] = $this->scenario();
+        $evidence = MaintenanceActivityEvidence::factory()
+            ->forProgress($progress)
+            ->for($actor, 'uploadedBy')
+            ->create(['disk' => 'local', 'thumbnail_path' => null]);
+        Storage::disk('local')->put($evidence->path, 'historical image');
+
+        $this->actingAs($actor)->get(route('maintenance-activity-evidences.show', $evidence))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/jpeg');
+        Storage::disk('gcs')->assertMissing($evidence->path);
+    }
+
+    public function test_gcs_selection_without_a_bucket_is_rejected_before_storage(): void
+    {
+        config(['maintenance.evidence.disk' => 'gcs', 'filesystems.disks.gcs.bucket' => null]);
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+
+        $this->expectValidation('photos', fn (): Collection => app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('gcs.jpg')]));
+
+        $this->assertSame(0, $activity->evidences()->count());
     }
 
     public function test_relation_manager_allows_an_authorized_user_to_add_photos_to_a_selected_progress(): void
