@@ -77,12 +77,27 @@ class WorkProgramItemsRelationManager extends RelationManager
                     ->orderBy('name')->get()->mapWithKeys(fn (MaintenanceUnit $unit): array => [$unit->id => $unit->name.' ('.$unit->symbol.')'])->all()),
             TextInput::make('quantity')->label('Cantidad programada')->numeric()->required()->live(onBlur: true)->minValue(0.01)->maxValue(9999999999.99)->step(0.01)->rules(['decimal:0,2']),
             Select::make('track_id')->label('Vía prevista')->searchable()->live()
-                ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(Track::class, $record?->track_id)),
+                ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(Track::class, $record?->track_id))
+                ->afterStateUpdated(function (Get $get, Set $set, mixed $state): void {
+                    $sectionTrackId = TrackSection::query()->whereKey($get('track_section_id'))->value('track_id');
+                    if ($sectionTrackId !== null && (string) $sectionTrackId !== (string) $state) {
+                        $set('track_section_id', null);
+                    }
+                    if (filled($state)) {
+                        $set('track_switch_id', null);
+                    }
+                }),
             Select::make('track_section_id')->label('Tramo previsto')->searchable()->live()
-                ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSection::class, $record?->track_section_id)),
+                ->options(fn (Get $get, ?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSection::class, $record?->track_section_id, $get('track_id'))),
             Select::make('track_switch_id')->label('Cambio previsto')->searchable()->live()
-                ->helperText('Seleccione solo una ubicación. Puede dejarla pendiente de definición.')
-                ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSwitch::class, $record?->track_switch_id)),
+                ->helperText('Seleccione Cambio de vía o Vía con Tramo. Puede dejarla pendiente de definición.')
+                ->options(fn (?MaintenanceWorkProgramItem $record): array => $this->locations(TrackSwitch::class, $record?->track_switch_id))
+                ->afterStateUpdated(function (Set $set, mixed $state): void {
+                    if (filled($state)) {
+                        $set('track_id', null);
+                        $set('track_section_id', null);
+                    }
+                }),
             TextInput::make('sort_order')->label('Orden')->integer()->required()->minValue(0)->maxValue(2147483647)->default(0),
             Textarea::make('notes')->label('Observaciones')->maxLength(5000)->columnSpanFull(),
             Textarea::make('reprogramming_reason')->label('Motivo de reprogramación')->maxLength(1000)
@@ -93,12 +108,15 @@ class WorkProgramItemsRelationManager extends RelationManager
     }
 
     /** @param class-string<Model> $model @return array<int, string> */
-    private function locations(string $model, ?int $historicalId): array
+    private function locations(string $model, ?int $historicalId, mixed $trackId = null): array
     {
         $plantId = $this->getOwnerRecord()->plant_id;
         $query = $model::query();
         if ($model === TrackSection::class) {
             $query->with('track')->whereHas('track', fn (Builder $track): Builder => $track->where('plant_id', $plantId));
+            if (filled($trackId)) {
+                $query->where('track_id', $trackId);
+            }
         } else {
             $query->where('plant_id', $plantId);
         }

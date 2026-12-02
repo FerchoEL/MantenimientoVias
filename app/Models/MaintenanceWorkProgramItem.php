@@ -77,11 +77,19 @@ class MaintenanceWorkProgramItem extends Model
 
     private function validateLocation(): void
     {
-        if (collect([$this->track_id, $this->track_section_id, $this->track_switch_id])->filter()->count() > 1) {
-            throw ValidationException::withMessages(['track_id' => 'Seleccione una sola ubicación: vía, tramo o cambio.']);
+        if ($this->track_switch_id !== null && ($this->track_id !== null || $this->track_section_id !== null)) {
+            throw ValidationException::withMessages(['track_switch_id' => 'Seleccione Vía con Tramo o Cambio de vía, no ambos.']);
         }
         $plantId = $this->service()->firstOrFail()->plant_id;
-        foreach (['track_id' => $this->track()->first(), 'track_section_id' => $this->section()->with('track')->first(), 'track_switch_id' => $this->trackSwitch()->first()] as $key => $location) {
+        $track = $this->track()->first();
+        $section = $this->section()->with('track')->first();
+        $trackSwitch = $this->trackSwitch()->first();
+
+        if ($track !== null && $section !== null && $section->track_id !== $track->id) {
+            throw ValidationException::withMessages(['track_section_id' => 'El Tramo debe pertenecer a la Vía seleccionada.']);
+        }
+
+        foreach (['track_id' => $track, 'track_section_id' => $section, 'track_switch_id' => $trackSwitch] as $key => $location) {
             if (! $location) {
                 continue;
             }

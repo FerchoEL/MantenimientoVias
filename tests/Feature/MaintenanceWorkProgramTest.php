@@ -225,6 +225,97 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
         }
     }
 
+    public function test_program_item_accepts_a_track_with_its_section_and_a_switch_as_alternative_locations(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        $trackItem = app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data() + [
+            'track_id' => $track->id,
+            'track_section_id' => $section->id,
+        ]);
+        $switchItem = app(MaintenanceWorkProgram::class)->save($actor, $service->id, array_replace($this->data(), [
+            'track_switch_id' => $switch->id,
+        ]));
+
+        $this->assertSame($track->id, $trackItem->track_id);
+        $this->assertSame($section->id, $trackItem->track_section_id);
+        $this->assertNull($trackItem->track_switch_id);
+        $this->assertNull($switchItem->track_id);
+        $this->assertNull($switchItem->track_section_id);
+        $this->assertSame($switch->id, $switchItem->track_switch_id);
+    }
+
+    public function test_program_item_rejects_a_switch_combined_with_a_track_and_section(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        try {
+            app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data() + [
+                'track_id' => $track->id,
+                'track_section_id' => $section->id,
+                'track_switch_id' => $switch->id,
+            ]);
+            $this->fail('A switch combined with a track and section was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('track_switch_id', $exception->errors());
+        }
+
+        $this->assertDatabaseCount('maintenance_work_program_items', 0);
+    }
+
+    public function test_program_item_rejects_a_section_that_does_not_belong_to_its_track(): void
+    {
+        $actor = $this->login();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $otherTrack = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($otherTrack)->create();
+
+        try {
+            app(MaintenanceWorkProgram::class)->save($actor, $service->id, $this->data() + [
+                'track_id' => $track->id,
+                'track_section_id' => $section->id,
+            ]);
+            $this->fail('A section from another track was accepted.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('track_section_id', $exception->errors());
+        }
+
+        $this->assertDatabaseCount('maintenance_work_program_items', 0);
+    }
+
+    public function test_filament_keeps_a_valid_section_when_saving_and_clears_it_when_the_track_changes(): void
+    {
+        $this->login();
+        $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $section = TrackSection::factory()->for($track)->create();
+        $otherTrack = Track::factory()->for($service->plant)->create();
+        $manager = $this->manager($service)->mountAction(TestAction::make('create')->table())->fillForm($this->data());
+
+        $manager->set('mountedActions.0.data.track_id', $track->id)
+            ->set('mountedActions.0.data.track_section_id', $section->id)
+            ->assertSet('mountedActions.0.data.track_section_id', $section->id)
+            ->set('mountedActions.0.data.track_id', $otherTrack->id)
+            ->assertSet('mountedActions.0.data.track_section_id', null)
+            ->set('mountedActions.0.data.track_id', $track->id)
+            ->set('mountedActions.0.data.track_section_id', $section->id)
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $item = $service->workProgramItems()->sole();
+        $this->assertSame($track->id, $item->track_id);
+        $this->assertSame($section->id, $item->track_section_id);
+    }
+
     public function test_suboptions_must_belong_to_selected_concept(): void
     {
         $actor = $this->login();
@@ -353,16 +444,22 @@ class MaintenanceWorkProgramTest extends DatabaseTestCase
         app(MaintenanceWorkProgram::class)->save($actor, $service->id, ['quantity' => 99], $item->id);
     }
 
-    public function test_invalid_location_combination_is_reported_by_filament(): void
+    public function test_filament_clears_the_track_when_a_switch_is_selected(): void
     {
         $this->login();
         $service = $this->service();
+        $track = Track::factory()->for($service->plant)->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
         $data = $this->data() + [
-            'track_id' => Track::factory()->for($service->plant)->create()->id,
-            'track_switch_id' => TrackSwitch::factory()->for($service->plant)->create()->id,
+            'track_id' => $track->id,
+            'track_switch_id' => $switch->id,
         ];
-        $this->manager($service)->callAction(TestAction::make('create')->table(), $data)->assertHasFormErrors();
-        $this->assertDatabaseCount('maintenance_work_program_items', 0);
+        $this->manager($service)->callAction(TestAction::make('create')->table(), $data)->assertHasNoFormErrors();
+
+        $item = $service->workProgramItems()->sole();
+        $this->assertNull($item->track_id);
+        $this->assertNull($item->track_section_id);
+        $this->assertSame($switch->id, $item->track_switch_id);
     }
 
     public function test_missing_fields_and_invalid_order_are_rejected_by_form(): void
