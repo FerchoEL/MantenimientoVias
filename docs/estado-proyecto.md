@@ -2226,3 +2226,21 @@ Pruebas dirigidas: `MaintenanceActivityEvidence*`, **25 pruebas y 156 aserciones
 ejecutaron migraciones, seeders operativos, escrituras en MariaDB operativa, GCS,
 commit ni push. La comprobación de concurrencia InnoDB continúa pendiente en MariaDB
 aislada; SQLite no demuestra bloqueos pesimistas.
+
+### MV-050 — conversión WebP, optimización y miniaturas — 2026-12-02
+
+**Estado: implementado y verificado en SQLite aislada.** Toda evidencia nueva se
+normaliza conforme a MV-049 y después se guarda sólo como WebP principal (máximo
+1920 px, calidad 82) y miniatura privada proporcional (máximo 320 px, calidad 75).
+No hay ampliación, recorte ni original persistente. La migración pendiente añade
+`thumbnail_path` nullable; las filas históricas sin ese valor conservan su consulta
+principal. La vista de fotografías carga miniaturas autorizadas cuando existen y
+mantiene el enlace principal como fallback histórico.
+
+La operación conserva transacción, bloqueos y compensación: un fallo al convertir,
+guardar o persistir elimina las dos rutas nuevas y no deja filas parciales. Las
+pruebas dirigidas `MaintenanceActivityEvidence` aprobaron **26 pruebas y 171
+aserciones**; `MaintenanceActivityCapture` aprobó **35 pruebas y 203 aserciones**.
+No se ejecutaron migraciones, seeders operativos, operaciones sobre MariaDB
+operativa, GCS, commit ni push. La suite completa queda pendiente de ejecución
+manual en Ubuntu.

@@ -54,9 +54,13 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
             $this->assertGreaterThan(0, $evidence->size_bytes);
             $this->assertGreaterThan(0, $evidence->width);
             $this->assertGreaterThan(0, $evidence->height);
-            $this->assertMatchesRegularExpression('#^maintenance/services/'.$service->id.'/activities/'.$activity->id.'/progress/'.$progress->id.'/[0-9a-f-]+\.(jpg|png)$#', $evidence->path);
+            $this->assertSame('image/webp', $evidence->mime_type);
+            $this->assertMatchesRegularExpression('#^maintenance/services/'.$service->id.'/activities/'.$activity->id.'/progress/'.$progress->id.'/[0-9a-f-]+\.webp$#', $evidence->path);
+            $this->assertMatchesRegularExpression('#^maintenance/services/'.$service->id.'/activities/'.$activity->id.'/progress/'.$progress->id.'/[0-9a-f-]+-thumb\.webp$#', $evidence->thumbnail_path);
             Storage::disk('evidence')->assertExists($evidence->path);
+            Storage::disk('evidence')->assertExists($evidence->thumbnail_path);
             $this->assertSame('private', Storage::disk('evidence')->visibility($evidence->path));
+            $this->assertSame('private', Storage::disk('evidence')->visibility($evidence->thumbnail_path));
         }
         $this->assertSame('pending', $activity->fresh()->status);
         $this->assertSame('10.00', $progress->fresh()->quantity);
@@ -182,7 +186,7 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
             $storedPath = Storage::disk('evidence')->path($evidence->path);
             $dimensions = getimagesize($storedPath);
 
-            $this->assertSame('image/jpeg', $evidence->mime_type);
+            $this->assertSame('image/webp', $evidence->mime_type);
             $this->assertSame($dimensions[0], $evidence->width);
             $this->assertSame($dimensions[1], $evidence->height);
             $this->assertSame($orientation >= 5 ? 80 : 120, $evidence->width);
@@ -212,11 +216,11 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
             @unlink($path);
         }
 
-        $stored = imagecreatefrompng(Storage::disk('evidence')->path($evidence->path));
+        $stored = imagecreatefromwebp(Storage::disk('evidence')->path($evidence->path));
         $color = imagecolorsforindex($stored, imagecolorat($stored, 0, 0));
         imagedestroy($stored);
 
-        $this->assertSame('image/png', $evidence->mime_type);
+        $this->assertSame('image/webp', $evidence->mime_type);
         $this->assertSame(127, $color['alpha']);
         $this->assertSame(20, $evidence->width);
         $this->assertSame(10, $evidence->height);
@@ -331,11 +335,48 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
 
         $this->actingAs($actor)->get(route('maintenance-activity-evidences.show', $evidence))
             ->assertOk()
-            ->assertHeader('content-type', 'image/png')
+            ->assertHeader('content-type', 'image/webp')
             ->assertHeaderContains('cache-control', 'private')
             ->assertHeaderContains('cache-control', 'no-store')
             ->assertHeader('x-content-type-options', 'nosniff');
         $this->actingAs($this->actor('Supervisor'))->get(route('maintenance-activity-evidences.show', $evidence))->assertForbidden();
+
+        $this->actingAs($actor)->get(route('maintenance-activity-evidences.thumbnail', $evidence))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/webp');
+        $this->actingAs($this->actor('Supervisor'))->get(route('maintenance-activity-evidences.thumbnail', $evidence))->assertForbidden();
+    }
+
+    public function test_optimizer_resizes_main_and_thumbnail_without_upscaling(): void
+    {
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+        $upload = UploadedFile::fake()->image('large.jpg', 2_400, 1_200);
+
+        $evidence = app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [$upload])->sole();
+
+        $mainDimensions = getimagesize(Storage::disk('evidence')->path($evidence->path));
+        $thumbnailDimensions = getimagesize(Storage::disk('evidence')->path($evidence->thumbnail_path));
+
+        $this->assertSame([1_920, 960], [$evidence->width, $evidence->height]);
+        $this->assertSame([1_920, 960], [$mainDimensions[0], $mainDimensions[1]]);
+        $this->assertSame([320, 160], [$thumbnailDimensions[0], $thumbnailDimensions[1]]);
+    }
+
+    public function test_historical_evidence_without_thumbnail_remains_available(): void
+    {
+        $actor = $this->actor();
+        [$service, $activity, $progress] = $this->scenario();
+        $evidence = MaintenanceActivityEvidence::factory()
+            ->forProgress($progress)
+            ->for($actor, 'uploadedBy')
+            ->create(['disk' => 'evidence', 'thumbnail_path' => null]);
+        Storage::disk('evidence')->put($evidence->path, 'historical image');
+
+        $this->actingAs($actor)->get(route('maintenance-activity-evidences.show', $evidence))
+            ->assertOk()
+            ->assertHeader('content-type', 'image/jpeg');
+        $this->actingAs($actor)->get(route('maintenance-activity-evidences.thumbnail', $evidence))->assertNotFound();
     }
 
     public function test_relation_manager_allows_an_authorized_user_to_add_photos_to_a_selected_progress(): void
@@ -429,7 +470,7 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
     /** @return list<string> */
     private function cornerColors(string $path): array
     {
-        $image = imagecreatefromjpeg($path);
+        $image = imagecreatefromwebp($path);
         $points = [
             [intdiv(imagesx($image), 4), intdiv(imagesy($image), 4)],
             [intdiv(imagesx($image) * 3, 4), intdiv(imagesy($image), 4)],

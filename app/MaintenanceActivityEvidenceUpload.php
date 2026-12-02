@@ -43,9 +43,13 @@ class MaintenanceActivityEvidenceUpload
 
                 $evidences = new Collection;
                 foreach ($files as $file) {
-                    $path = app(MaintenanceActivityEvidencePath::class)->forProgress($progress, $file['extension']);
+                    $pathService = app(MaintenanceActivityEvidencePath::class);
+                    $path = $pathService->forProgress($progress, 'webp');
+                    $thumbnailPath = $pathService->thumbnailFor($path, $progress);
                     $storedPaths[] = $path;
+                    $storedPaths[] = $thumbnailPath;
                     $this->store($disk, $path, $file['path']);
+                    $this->store($disk, $thumbnailPath, $file['thumbnail_path']);
 
                     $evidences->push(MaintenanceActivityEvidence::create([
                         'maintenance_activity_id' => $activity->id,
@@ -53,6 +57,7 @@ class MaintenanceActivityEvidenceUpload
                         'uploaded_by' => $authenticatedActor->id,
                         'disk' => $disk,
                         'path' => $path,
+                        'thumbnail_path' => $thumbnailPath,
                         'original_name' => $file['original_name'],
                         'mime_type' => $file['mime_type'],
                         'size_bytes' => $file['size_bytes'],
@@ -89,7 +94,7 @@ class MaintenanceActivityEvidenceUpload
 
     /**
      * @param  array<int, UploadedFile>  $uploads
-     * @return list<array{path: string, temporary_path: ?string, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}>
+     * @return list<array{path: string, thumbnail_path: string, temporary_paths: list<string>, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}>
      */
     private function inspect(array $uploads): array
     {
@@ -118,7 +123,7 @@ class MaintenanceActivityEvidenceUpload
     }
 
     /**
-     * @return array{path: string, temporary_path: ?string, extension: string, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}
+     * @return array{path: string, thumbnail_path: string, temporary_paths: list<string>, original_name: string, mime_type: string, size_bytes: int, width: int, height: int}
      */
     private function inspectFile(UploadedFile $upload): array
     {
@@ -144,9 +149,15 @@ class MaintenanceActivityEvidenceUpload
             throw ValidationException::withMessages(['photos' => 'Cada archivo debe ser una imagen JPEG, PNG o WebP válida.']);
         }
 
+        $normalized = null;
         try {
             $normalized = app(MaintenanceActivityEvidenceImageNormalizer::class)->normalize($path, $dimensions['mime']);
+            $optimized = app(MaintenanceActivityEvidenceImageOptimizer::class)->optimize($normalized['path'], $normalized['mime_type']);
         } catch (Throwable) {
+            if ($normalized !== null && $normalized['temporary_path'] !== null && is_file($normalized['temporary_path'])) {
+                @unlink($normalized['temporary_path']);
+            }
+
             throw ValidationException::withMessages(['photos' => 'Cada fotografía debe tener dimensiones técnicas válidas y una orientación procesable.']);
         }
 
@@ -156,14 +167,14 @@ class MaintenanceActivityEvidenceUpload
         }
 
         return [
-            'path' => $normalized['path'],
-            'temporary_path' => $normalized['temporary_path'],
-            'extension' => $extension === 'jpeg' ? 'jpg' : $extension,
+            'path' => $optimized['path'],
+            'thumbnail_path' => $optimized['thumbnail_path'],
+            'temporary_paths' => array_values(array_filter([$normalized['temporary_path'], $optimized['path'], $optimized['thumbnail_path']])),
             'original_name' => $upload->getClientOriginalName(),
-            'mime_type' => $normalized['mime_type'],
-            'size_bytes' => $normalized['size_bytes'],
-            'width' => $normalized['width'],
-            'height' => $normalized['height'],
+            'mime_type' => 'image/webp',
+            'size_bytes' => $optimized['size_bytes'],
+            'width' => $optimized['width'],
+            'height' => $optimized['height'],
         ];
     }
 
@@ -228,12 +239,14 @@ class MaintenanceActivityEvidenceUpload
         }
     }
 
-    /** @param list<array{temporary_path: ?string}> $files */
+    /** @param list<array{temporary_paths: list<string>}> $files */
     private function removeTemporaryFiles(array $files): void
     {
         foreach ($files as $file) {
-            if ($file['temporary_path'] !== null && is_file($file['temporary_path'])) {
-                @unlink($file['temporary_path']);
+            foreach ($file['temporary_paths'] as $temporaryPath) {
+                if (is_file($temporaryPath)) {
+                    @unlink($temporaryPath);
+                }
             }
         }
     }

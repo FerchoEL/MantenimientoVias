@@ -14,10 +14,29 @@ class MaintenanceActivityEvidencePath
         return $this->directoryFor($progress).'/'.Str::uuid().'.'.$this->normalizeExtension($extension);
     }
 
+    public function thumbnailFor(string $path, MaintenanceActivityProgress $progress): string
+    {
+        if (! $this->belongsToProgress($path, $progress)) {
+            throw new InvalidArgumentException('La ruta principal no corresponde al avance de la evidencia.');
+        }
+
+        return preg_replace('/\.[a-z0-9]{1,10}$/D', '-thumb.webp', $path) ?? throw new InvalidArgumentException('La ruta principal de la evidencia no es válida.');
+    }
+
     public function belongsToProgress(string $path, MaintenanceActivityProgress $progress): bool
     {
         $pattern = sprintf(
             '#^%s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.[a-z0-9]{1,10}$#D',
+            preg_quote($this->directoryFor($progress), '#'),
+        );
+
+        return preg_match($pattern, $path) === 1;
+    }
+
+    public function thumbnailBelongsToProgress(string $path, MaintenanceActivityProgress $progress): bool
+    {
+        $pattern = sprintf(
+            '#^%s/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-thumb\.webp$#D',
             preg_quote($this->directoryFor($progress), '#'),
         );
 

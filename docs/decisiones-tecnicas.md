@@ -905,6 +905,12 @@ móvil y permanece como tabla en escritorio. Esta decisión sustituye únicament
 la navegación operativa de MV-041-S; no altera Periodos, Programa, ubicaciones,
 transacciones ni datos históricos.
 
+## MV-050 — WebP y miniaturas privadas — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. Después de la normalización EXIF de MV-049, toda evidencia nueva se convierte con GD a WebP: la principal conserva proporción, transparencia cuando aplique y no se amplía; su lado máximo es 1920 px y calidad 82. En la misma operación se genera una miniatura WebP proporcional, sin recorte ni ampliación, de lado máximo 320 px y calidad 75. La calidad y los límites se configuran mediante `MAINTENANCE_EVIDENCE_MAIN_MAX_SIDE`, `MAINTENANCE_EVIDENCE_MAIN_WEBP_QUALITY`, `MAINTENANCE_EVIDENCE_THUMBNAIL_MAX_SIDE` y `MAINTENANCE_EVIDENCE_THUMBNAIL_WEBP_QUALITY`.
+
+La fila incorpora `thumbnail_path` nullable. Para cada evidencia nueva se persisten exclusivamente el WebP principal y la miniatura privada; el original temporal se elimina. El lote mantiene la transacción, bloqueos y compensación existentes: un fallo de conversión, Storage o persistencia revierte el lote y elimina ambas rutas nuevas. Las filas históricas sin miniatura siguen mostrando su enlace principal. La miniatura se sirve sólo por una ruta autenticada que vuelve a autorizar la actividad; no se habilitan GCS, conversión histórica, colas, selección para reporte, eliminación ni sustitución.
+
 ## MV-003-A — administración de usuarios y acceso operativo — 2026-11-27
 
 Responsable funcional: usuario responsable del proyecto. El panel único `/admin`

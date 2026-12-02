@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
-#[Fillable(['maintenance_activity_id', 'maintenance_activity_progress_id', 'uploaded_by', 'disk', 'path', 'original_name', 'mime_type', 'size_bytes', 'width', 'height', 'sort_order'])]
+#[Fillable(['maintenance_activity_id', 'maintenance_activity_progress_id', 'uploaded_by', 'disk', 'path', 'thumbnail_path', 'original_name', 'mime_type', 'size_bytes', 'width', 'height', 'sort_order'])]
 class MaintenanceActivityEvidence extends Model
 {
     /** @use HasFactory<MaintenanceActivityEvidenceFactory> */
@@ -28,6 +28,7 @@ class MaintenanceActivityEvidence extends Model
                 'uploaded_by' => ['required', 'integer', 'exists:users,id'],
                 'disk' => ['required', 'string', 'max:100'],
                 'path' => ['required', 'string', 'max:512'],
+                'thumbnail_path' => ['nullable', 'string', 'max:512'],
                 'original_name' => ['required', 'string', 'max:255'],
                 'mime_type' => ['required', 'string', 'max:100'],
                 'size_bytes' => ['required', 'integer', 'min:1'],
@@ -46,6 +47,11 @@ class MaintenanceActivityEvidence extends Model
             if (! (new MaintenanceActivityEvidencePath)->belongsToProgress($evidence->path, $progress)) {
                 throw ValidationException::withMessages([
                     'path' => 'La ruta de evidencia debe corresponder a la actividad y avance seleccionados.',
+                ]);
+            }
+            if ($evidence->thumbnail_path !== null && ! (new MaintenanceActivityEvidencePath)->thumbnailBelongsToProgress($evidence->thumbnail_path, $progress)) {
+                throw ValidationException::withMessages([
+                    'thumbnail_path' => 'La ruta de miniatura debe corresponder a la actividad y avance seleccionados.',
                 ]);
             }
         });

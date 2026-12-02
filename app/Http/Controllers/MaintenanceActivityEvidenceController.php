@@ -14,10 +14,24 @@ class MaintenanceActivityEvidenceController extends Controller
 
     public function __invoke(MaintenanceActivityEvidence $evidence): StreamedResponse
     {
+        return $this->stream($evidence, $evidence->path, $evidence->mime_type, 'evidencia');
+    }
+
+    public function thumbnail(MaintenanceActivityEvidence $evidence): StreamedResponse
+    {
+        if ($evidence->thumbnail_path === null) {
+            abort(404, 'La miniatura no está disponible para esta fotografía.');
+        }
+
+        return $this->stream($evidence, $evidence->thumbnail_path, 'image/webp', 'miniatura');
+    }
+
+    private function stream(MaintenanceActivityEvidence $evidence, string $path, string $mimeType, string $prefix): StreamedResponse
+    {
         $this->authorize('view', $evidence->activity);
 
         try {
-            $stream = Storage::disk($evidence->disk)->readStream($evidence->path);
+            $stream = Storage::disk($evidence->disk)->readStream($path);
         } catch (Throwable) {
             abort(503, 'No fue posible consultar la fotografía. Inténtelo nuevamente.');
         }
@@ -33,8 +47,8 @@ class MaintenanceActivityEvidenceController extends Controller
             }
         }, 200, [
             'Cache-Control' => 'private, no-store',
-            'Content-Disposition' => 'inline; filename="evidencia-'.$evidence->id.'.'.$this->extensionFor($evidence->mime_type).'"',
-            'Content-Type' => $this->safeMimeType($evidence->mime_type),
+            'Content-Disposition' => 'inline; filename="'.$prefix.'-'.$evidence->id.'.'.$this->extensionFor($mimeType).'"',
+            'Content-Type' => $this->safeMimeType($mimeType),
             'X-Content-Type-Options' => 'nosniff',
         ]);
     }

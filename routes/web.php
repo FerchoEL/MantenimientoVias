@@ -16,6 +16,9 @@ Route::middleware('auth')->get('/vias/{track}/croquis', TrackSketchController::c
 Route::middleware('auth')->get('/actividades/evidencias/{evidence}', MaintenanceActivityEvidenceController::class)
     ->name('maintenance-activity-evidences.show');
 
+Route::middleware('auth')->get('/actividades/evidencias/{evidence}/miniatura', [MaintenanceActivityEvidenceController::class, 'thumbnail'])
+    ->name('maintenance-activity-evidences.thumbnail');
+
 Route::middleware('auth')->get('/servicios/{service}/programa/muestra-pdf', MaintenanceWorkProgramSamplePdfController::class)
     ->name('maintenance-services.work-program.sample-pdf');
 

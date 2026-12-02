@@ -248,15 +248,25 @@ class ActivitiesRelationManager extends RelationManager
                                 return new HtmlString('Esta actividad no tiene fotografías registradas.');
                             }
 
-                            $links = $photos->map(fn ($evidence): string => sprintf(
-                                '<p><a href="%s" target="_blank" rel="noopener">Fotografía %d — avance %s, %s %s — %s</a></p>',
-                                e(route('maintenance-activity-evidences.show', $evidence)),
-                                $evidence->id,
-                                e($evidence->progress->execution_date->format('d/m/Y')),
-                                number_format((float) $evidence->progress->quantity, 2),
-                                e($record->unit_symbol),
-                                e($evidence->uploadedBy->name),
-                            ))->implode('');
+                            $links = $photos->map(function ($evidence) use ($record): string {
+                                $link = e(route('maintenance-activity-evidences.show', $evidence));
+                                $thumbnail = $evidence->thumbnail_path === null ? 'Abrir fotografía' : sprintf(
+                                    '<img src="%s" alt="Miniatura de fotografía %d" loading="lazy" style="max-width: 320px; height: auto;">',
+                                    e(route('maintenance-activity-evidences.thumbnail', $evidence)),
+                                    $evidence->id,
+                                );
+
+                                return sprintf(
+                                    '<p><a href="%s" target="_blank" rel="noopener">%s</a><br>Fotografía %d — avance %s, %s %s — %s</p>',
+                                    $link,
+                                    $thumbnail,
+                                    $evidence->id,
+                                    e($evidence->progress->execution_date->format('d/m/Y')),
+                                    number_format((float) $evidence->progress->quantity, 2),
+                                    e($record->unit_symbol),
+                                    e($evidence->uploadedBy->name),
+                                );
+                            })->implode('');
 
                             return new HtmlString($links);
                         }),
