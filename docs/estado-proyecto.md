@@ -2306,3 +2306,33 @@ latencia HTTP ni transferencia de GCS. El consumo de memoria y la latencia aisla
 de cada respuesta no se registraron de forma fiable con Storage falso. Tampoco se
 midió rendimiento real de GCS. No se ejecutaron migraciones, seeders operativos,
 operaciones GCS reales, cambios sobre MariaDB operativa, commit ni push.
+
+### MV-053 — evidencia para completar actividad — 2026-12-02
+
+**Estado: descartada por decisión de negocio; no implementada.** Las fotografías
+continúan siendo opcionales para actividades y avances. Se conservan los límites de
+dos fotografías por avance y cuatro por actividad, sin alterar estados ni añadir
+validaciones que exijan evidencia.
+
+### MV-054 — modelar hallazgos y fecha de detección — 2026-12-02
+
+**Estado: implementado en código y verificado en SQLite aislada; migración operativa
+pendiente.** Se añadió `MaintenanceFinding` y la migración
+`2026_12_02_180000_create_maintenance_findings_table`. Cada fila pertenece de forma
+restrictiva a un Servicio, su Periodo y el usuario capturista; `detected_at` es
+`DATE` y mantiene el día real de detección, independiente de `created_at`. El modelo
+exige que el Periodo sea del mismo Servicio y contenga esa fecha, pero no crea
+Periodos ni exige que estén abiertos para admitir el registro retrospectivo futuro.
+
+La ubicación es opcional mientras no exista una aprobación que la exija a todo
+hallazgo. Si se informa, se valida y persiste como Vía con Tramo de la Planta del
+Servicio, o Cambio de vía de esa Planta. FKs `RESTRICT`, índices por Servicio/fecha
+y Periodo/fecha y la denegación de borrado del modelo preservan el histórico. No se
+implementaron formularios, listado, estados, prioridad, seguimiento, fotografías,
+actividades correctivas, inventario, Programa ni permisos nuevos.
+
+`MaintenanceFindingTest` aprobó **12 pruebas y 45 aserciones** en SQLite en
+memoria: creación, cast y preservación de fecha, relaciones, ambas alternativas
+de ubicación, ubicación sin especificar, Periodo cruzado, fecha fuera del corte,
+ubicaciones incompatibles, FKs y no borrado. No se ejecutaron migraciones ni
+seeders operativos, operaciones sobre MariaDB real o GCS, commit ni push.

@@ -124,6 +124,11 @@ class MaintenanceService extends Model
         return $this->hasMany(MaintenanceActivity::class);
     }
 
+    public function findings(): HasMany
+    {
+        return $this->hasMany(MaintenanceFinding::class);
+    }
+
     public function workProgram(): HasOne
     {
         return $this->hasOne(MaintenanceWorkProgram::class)->withDefault([

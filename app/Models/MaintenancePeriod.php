@@ -78,6 +78,11 @@ class MaintenancePeriod extends Model
         return $this->hasMany(MaintenanceActivityProgress::class);
     }
 
+    public function findings(): HasMany
+    {
+        return $this->hasMany(MaintenanceFinding::class);
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {

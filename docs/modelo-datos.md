@@ -18,7 +18,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
 | `materials`, `plant_materials`, `inventory_movements` | producto; saldo por planta/material/condición; movimientos auditados | unique planta/material/condición; transacciones |
 | `maintenance_period_inventories` | opening, entries, exits, adjustments, closing | resumen congelado |
-| `maintenance_findings/photos` | fecha detección, criticidad, ubicación, resolución, evidencias | histórico inmutable |
+| `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
 | `maintenance_reports` + pivotes/revisiones | periodo único, folio único, selección, auditoría, pdf | PDF oficial después aprobación |
 
 ## MV-006 → MV-008: acuerdos posteriores confirmados
@@ -657,6 +657,29 @@ El renglón diario del reporte se representa por `maintenance_activity_progresse
 La ruta se construye en servidor como `maintenance/services/{service_id}/activities/{activity_id}/progress/{progress_id}/{uuid}.webp`. El disk por fila permite conservar objetos existentes si el predeterminado cambia de `local` privado a `gcs`; no migra archivos. MV-048 admite JPEG, PNG y WebP de hasta 10 MiB, con máximo de dos evidencias por avance y cuatro por actividad; valida ambos contadores bajo bloqueo de la actividad antes de almacenar el lote. Desde MV-049, `width`, `height`, `size_bytes` y `mime_type` corresponden al archivo definitivo. Desde MV-050, las evidencias nuevas se normalizan y convierten a WebP antes de persistir, conservan su tamaño final y tienen `thumbnail_path` nullable para una miniatura WebP privada en la misma ruta con sufijo `-thumb`; no se conserva el original. El campo nullable preserva las filas históricas, que siguen leyéndose por la ruta principal. Las evidencias se leen exclusivamente por rutas autenticadas que autorizan la actividad y transmiten el archivo privado del disk registrado. No se implementan selección para PDF, sustitución o borrado. La evidencia todavía no condiciona el cierre de una actividad: esa regla permanece en MV-053.
 
 FIX-MV-048-01 no modifica el esquema: permite crear filas de evidencia opcionales en la misma operación que una actividad y su primer avance, o que un avance posterior. La relación siempre se resuelve en servidor desde el avance recién creado; nunca se acepta desde el formulario un identificador de avance para la captura inicial. Si el lote de evidencia falla, la transacción revierte la actividad o avance nuevos y la compensación elimina sólo sus archivos definitivos nuevos.
+
+## MV-054 — hallazgos y fecha de detección — 2026-12-02
+
+`maintenance_findings` registra una condición observada, no una actividad ni un
+avance. Contiene `maintenance_service_id`, `maintenance_period_id`, `detected_at`
+de tipo `DATE`, `description`, `created_by`, timestamps y referencias opcionales
+`track_id`, `track_section_id` y `track_switch_id`. `created_at` representa la
+captura en el sistema; nunca sustituye `detected_at` ni se actualiza al corregir la
+descripción.
+
+Servicio, Periodo y capturista son obligatorios y tienen FKs `RESTRICT`. RN-003
+se materializa exigiendo que el Periodo pertenezca al mismo Servicio y que la fecha
+de detección esté dentro de ese corte; no se crea ningún Periodo automáticamente.
+Los índices `(maintenance_service_id, detected_at)` y
+`(maintenance_period_id, detected_at)` atienden las consultas por Servicio o
+Periodo ordenadas por detección. Los modelos no permiten eliminar un hallazgo y
+las FKs conservan sus referencias históricas.
+
+La ubicación todavía no es obligatoria para todo hallazgo. Cuando se registra,
+debe ser exclusivamente una Vía con su Tramo, ambos de la Planta del Servicio, o
+un Cambio de esa Planta. No se guarda `plant_id` porque se deriva del Servicio.
+No hay prioridad, severidad, estado, atención, actividad correctiva, fotografías,
+inventario ni relación con el Programa.
 
 ### MV-042 — ubicación real
 

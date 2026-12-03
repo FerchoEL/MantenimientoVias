@@ -35,6 +35,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(MaintenanceServiceSupervisor::class);
     }
 
+    public function maintenanceFindings(): HasMany
+    {
+        return $this->hasMany(MaintenanceFinding::class, 'created_by');
+    }
+
     /**
      * Get the attributes that should be cast.
      *

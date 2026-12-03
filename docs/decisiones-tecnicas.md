@@ -941,3 +941,31 @@ Responsable funcional: usuario responsable del proyecto. La integración instala
 `MAINTENANCE_EVIDENCE_DISK` permanece en `local` por defecto y puede seleccionarse explícitamente como `gcs`. Para GCS se requiere `GOOGLE_CLOUD_STORAGE_BUCKET`; `GOOGLE_CLOUD_PROJECT_ID` y `GOOGLE_CLOUD_KEY_FILE` son opcionales cuando Application Default Credentials o identidad administrada resuelven la autenticación. Cada evidencia conserva su `disk`, `path` y `thumbnail_path`; no se trasladan ni reinterpretan las rutas locales históricas. Principal y miniatura se escriben en el mismo disk registrado, y las rutas autenticadas continúan leyendo ese disk, sin URL pública ni firmada.
 
 La identidad de la aplicación necesita, restringida al bucket de evidencias y al prefijo autorizado, `storage.objects.create`, `storage.objects.get` y `storage.objects.delete`; `storage.objects.list` sólo si se requiere listar o consultar metadatos mediante el proveedor. No se otorgan permisos para modificar IAM, buckets ni ACL. Una comprobación real posterior, con autorización y bucket de prueba aislado, deberá inicializar el disk, escribir un objeto bajo un prefijo exclusivo, leerlo, verificar su existencia y eliminar únicamente ese objeto; no forma parte de las pruebas ordinarias ni de esta actividad. El disk `gcs` sigue siendo el mismo que usan los croquis: no se modificaron su bucket, sus registros ni su configuración funcional.
+
+## MV-053 — evidencia para completar actividad — descartada — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. MV-053 queda descartada
+por decisión de negocio; las fotografías son opcionales. Una actividad puede
+completarse y un avance puede registrarse sin fotografías. Se conservan los límites
+existentes de máximo dos fotografías por avance y cuatro por actividad. Esta decisión
+sustituye las referencias anteriores que dejaban la obligatoriedad para MV-053 y no
+autoriza cambios de estados, transiciones, evidencias existentes ni validaciones
+indirectas que exijan fotografías.
+
+## MV-054 — modelo de hallazgos — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. Se aprueba
+`MaintenanceFinding` / `maintenance_findings` como registro histórico mínimo de
+una condición detectada: Servicio, Periodo, fecha `detected_at`, descripción y
+usuario `created_by`. `detected_at` es el día real de detección y es independiente
+de `created_at`, que conserva la captura del sistema. Conforme a RN-003, el
+Periodo es obligatorio, debe ser del mismo Servicio y contener la fecha detectada;
+no se infiere ni abre un Periodo.
+
+La ubicación específica no es obligatoria hasta que se apruebe la regla funcional
+para todos los hallazgos. Si se registra, sólo admite Vía más Tramo de la Planta
+del Servicio, o Cambio de vía de esa Planta, nunca ambas alternativas. La decisión
+pendiente es si la futura captura deberá exigir ubicación y qué tratamiento tendrá
+la detección retrospectiva cuando el Periodo ya esté cerrado; MV-054 no bloquea
+esa captura ni crea estados, prioridad, severidad, atención, fotografías,
+actividades correctivas, inventario, Programa, permisos o interfaz.

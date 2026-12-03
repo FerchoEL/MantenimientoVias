@@ -22,6 +22,7 @@ use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -277,6 +278,7 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
 
     public function test_assigned_supervisor_can_upload_for_the_progress_execution_date(): void
     {
+        $this->travelTo(Carbon::parse('2026-12-02 12:00:00', config('app.timezone')));
         [$service, $activity, $progress] = $this->scenario();
         $supervisor = $this->actor('Supervisor');
         MaintenanceServiceSupervisor::factory()->forSupervisor($supervisor)->for($service, 'service')->create([
