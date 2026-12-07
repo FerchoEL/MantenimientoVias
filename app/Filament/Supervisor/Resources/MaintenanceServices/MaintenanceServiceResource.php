@@ -68,6 +68,16 @@ class MaintenanceServiceResource extends Resource
         ];
     }
 
+    public static function getActivitiesCaptureUrl(MaintenanceService $record): string
+    {
+        return static::getUrl('view', [
+            'record' => $record,
+            'relation' => 'actividades',
+            'actionComponent' => 'activities',
+            'tableAction' => 'create',
+        ]);
+    }
+
     public static function getPages(): array
     {
         return [

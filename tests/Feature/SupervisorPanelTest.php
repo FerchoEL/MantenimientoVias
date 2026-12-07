@@ -17,6 +17,7 @@ use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Facades\Filament;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Vite;
 use Livewire\Livewire;
 use Tests\DatabaseTestCase;
 
@@ -34,7 +35,9 @@ class SupervisorPanelTest extends DatabaseTestCase
         $administrator = $this->user('Administrador');
         $manager = $this->user('Jefe de supervisores');
 
-        $this->actingAs($supervisor)->get(route('filament.supervisor.pages.supervisor-dashboard'))->assertOk();
+        $this->actingAs($supervisor)->get(route('filament.supervisor.pages.supervisor-dashboard'))
+            ->assertOk()
+            ->assertSee(Vite::asset('resources/css/filament/supervisor/theme.css'), false);
         $this->actingAs($supervisor)->get(route('filament.admin.pages.dashboard'))->assertForbidden();
         $this->actingAs($administrator)->get(route('filament.admin.pages.dashboard'))->assertOk();
         $this->actingAs($administrator)->get(route('filament.supervisor.pages.supervisor-dashboard'))->assertForbidden();
@@ -56,6 +59,11 @@ class SupervisorPanelTest extends DatabaseTestCase
 
         Livewire::test(SupervisorDashboard::class)
             ->assertSee($active->name)
+            ->assertSee($active->plant->client->name)
+            ->assertSee($active->plant->name)
+            ->assertSee($active->status->getLabel())
+            ->assertSeeHtml('data-testid="supervisor-service-card"')
+            ->assertSeeHtml('href="'.e(MaintenanceServiceResource::getActivitiesCaptureUrl($active)).'"')
             ->assertDontSee($foreign->name)
             ->assertSee('Registrar actividad');
         Livewire::test(ListMaintenanceServices::class)

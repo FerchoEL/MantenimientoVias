@@ -105,7 +105,7 @@ class FindingsRelationManager extends RelationManager
                 FileUpload::make('photos')->label('Fotografías')->multiple()->maxFiles((int) config('maintenance.finding_evidence.max_files'))
                     ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                     ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))->storeFiles(false)
-                    ->helperText('Opcional: hasta '.config('maintenance.finding_evidence.max_files').' fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo.'),
+                    ->previewable()->helperText('Opcional: hasta '.config('maintenance.finding_evidence.max_files').' fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo. En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
             ])->columnSpanFull(),
         ]);
     }
@@ -150,7 +150,8 @@ class FindingsRelationManager extends RelationManager
                         Placeholder::make('photo_capacity')->label('Capacidad disponible')->content(fn (MaintenanceFinding $record): string => sprintf('%d de %d fotografías utilizadas.', $record->evidences()->count(), config('maintenance.finding_evidence.max_files'))),
                         FileUpload::make('photos')->label('Fotografías')->multiple()->required()
                             ->maxFiles(fn (MaintenanceFinding $record): int => max(1, (int) config('maintenance.finding_evidence.max_files') - $record->evidences()->count()))
-                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))->storeFiles(false),
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))->storeFiles(false)
+                            ->previewable()->helperText('En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
                     ])
                     ->action(function (MaintenanceFinding $record, array $data): void {
                         try {

@@ -811,15 +811,28 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-01', 'end_date' => '2026-11-30', 'status' => MaintenancePeriodStatus::Open]);
 
         $this->assertSame('Mis servicios activos', SupervisorMaintenanceServiceResource::getNavigationLabel());
+        $captureUrl = SupervisorMaintenanceServiceResource::getActivitiesCaptureUrl($service);
+        $this->assertStringContainsString('relation=actividades', $captureUrl);
+        $this->assertStringContainsString('actionComponent=activities', $captureUrl);
+        $this->assertStringContainsString('tableAction=create', $captureUrl);
         Livewire::test(SupervisorListMaintenanceServices::class)
             ->assertCanSeeTableRecords([$service])
             ->assertCanNotSeeTableRecords([$plannedService])
             ->assertCanNotSeeTableRecords([$foreignService])
             ->assertTableActionVisible('captureActivities', $service)
-            ->assertTableActionHasUrl('captureActivities', SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => 'actividades']), $service);
+            ->assertTableActionHasUrl('captureActivities', $captureUrl, $service);
         Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
             ->assertActionVisible('captureActivities')
-            ->assertActionHasUrl('captureActivities', SupervisorMaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => 'actividades']));
+            ->assertActionHasUrl('captureActivities', $captureUrl);
+        Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class])
+            ->set('defaultActionComponent', 'activities')
+            ->set('defaultTableAction', 'create')
+            ->call('loadTable')
+            ->call('mountDefaultActions')
+            ->assertActionMounted()
+            ->assertSet('mountedActions.0.name', 'create')
+            ->assertSet('mountedActions.0.context.table', true)
+            ->assertSet('mountedActions.0.context.mountedFromUrl', true);
         Livewire::test(ActivitiesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class])
             ->call('mountAction', 'create', [], ['table' => true])
             ->set('mountedActions.0.data.maintenance_work_program_item_id', $item->id)

@@ -43,6 +43,11 @@ class ActivitiesRelationManager extends RelationManager
 
     protected static ?string $title = 'Actividades';
 
+    public function getDefaultActionUrlIdentifier(): ?string
+    {
+        return 'activities';
+    }
+
     public static function canViewForRecord(Model $ownerRecord, string $pageClass): bool
     {
         return $ownerRecord instanceof MaintenanceService && (auth()->user()?->can('view', $ownerRecord) ?? false);
@@ -123,7 +128,7 @@ class ActivitiesRelationManager extends RelationManager
                 FileUpload::make('photos')->label('Fotografías')->multiple()->maxFiles(2)
                     ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                     ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
-                    ->storeFiles(false)->helperText('Opcional: hasta 2 fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo.'),
+                    ->storeFiles(false)->previewable()->helperText('Opcional: hasta 2 fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo. En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
             ])->columnSpanFull(),
         ]);
     }
@@ -221,7 +226,7 @@ class ActivitiesRelationManager extends RelationManager
                         FileUpload::make('photos')->label('Fotografías')->multiple()->required()->maxFiles(2)
                             ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                             ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
-                            ->storeFiles(false)->helperText('JPEG, PNG o WebP; máximo 10 MiB por fotografía. Los límites definitivos se validan al guardar.'),
+                            ->storeFiles(false)->previewable()->helperText('JPEG, PNG o WebP; máximo 10 MiB por fotografía. En teléfono, usa el selector para tomar una fotografía o elegir una existente. Los límites definitivos se validan al guardar.'),
                     ])
                     ->action(function (MaintenanceActivity $record, array $data): void {
                         try {
@@ -297,7 +302,7 @@ class ActivitiesRelationManager extends RelationManager
                                 ->disabled(fn (MaintenanceActivity $record): bool => $record->evidences()->count() >= 4)
                                 ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
                                 ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
-                                ->storeFiles(false)->helperText('Opcional: hasta 2 fotografías por avance. El máximo de la actividad es 4.'),
+                                ->storeFiles(false)->previewable()->helperText('Opcional: hasta 2 fotografías por avance. El máximo de la actividad es 4. En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
                         ])->columnSpanFull(),
                     ])
                     ->action(function (MaintenanceActivity $record, array $data): void {

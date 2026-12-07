@@ -2380,3 +2380,55 @@ el conjunto dirigido `MaintenanceFinding` aprobó **28 / 126** y
 `MaintenanceActivityEvidenceUploadTest` **25 / 188**, en SQLite y Storage fake.
 No se ejecutaron migraciones ni seeders operativos, GCS real, commit o push. La
 suite completa queda pendiente de ejecución manual en Ubuntu.
+
+### MV-057 — pruebas integrales de captura móvil — 2026-12-07
+
+**Estado: validación técnica automatizada completada en SQLite aislada; validación
+física pendiente.** `MobileCaptureWorkflowTest` cubre el recorrido autorizado del
+Supervisor en `/supervisor`: captura una actividad programada mediante el
+RelationManager, confirma la precarga de la partida y ubicación, registra una
+actividad no programada con motivo y Cambio, agrega un avance con fotografía,
+registra hallazgos con y sin fotografía y consulta las dos rutas privadas de la
+evidencia. Verifica además que no se modifica la cantidad programada, que cada
+registro permanece en el Servicio y Periodo correctos y que las fotografías se
+guardan en el disk configurado de prueba.
+
+No hay Dusk, Playwright, emulador ni dispositivo físico disponibles en este
+entorno, por lo que no se afirmaron comprobaciones visuales en 360, 375, 390, 412
+o 768 px, orientación, cámara, teclado virtual, red lenta, cortes de conexión,
+tiempos de carga ni GCS real. Las pruebas de dominio y Filament/Livewire confirman
+la navegación y los contratos del formulario, pero no sustituyen la matriz manual
+en Android/Chrome e iPhone/Safari. Esa validación física queda pendiente antes del
+cierre funcional de uso en campo.
+
+No se detectaron defectos que requirieran cambios de interfaz o reglas de negocio.
+No se ejecutaron migraciones ni seeders operativos, operaciones GCS reales, commit
+ni push; la suite completa queda pendiente de ejecución manual en Ubuntu.
+
+Actualización de captura desde cámara: los cinco `FileUpload` de evidencias
+mantienen el selector nativo filtrado a JPEG, PNG y WebP, sin atributo `capture`
+que fuerce exclusivamente la cámara. Se hizo explícita la vista previa y la
+instrucción de tomar una fotografía o elegir una existente. Android Chrome e iPhone
+Safari deciden las opciones concretas del selector nativo; su comprobación física
+continúa pendiente. No se añadieron JavaScript, permisos persistentes ni librerías.
+
+### FIX-MV-057-01 — Mi jornada y acceso a captura — 2026-12-07
+
+**Estado: corregido y verificado en SQLite aislada.** Las tarjetas de `Mi jornada`
+se reorganizaron como tarjetas responsivas de dos columnas desde `md`, con nombre,
+estado, Cliente, Planta, Vigencia y acciones separadas. Se mantiene una sola
+ubicación de captura y no se modifican Servicios, Periodos ni reglas de negocio.
+
+El enlace de `Registrar actividad` del tablero, listado y encabezado del Servicio
+ahora conserva el contexto del Servicio, selecciona la relación `actividades` y
+dirige a la acción de tabla `create` ya existente. `ActivitiesRelationManager`
+expone el identificador estable requerido por Filament para montar dicha acción
+desde URL; no se creó un formulario ni servicio paralelo. Las pruebas verifican
+la URL, la autorización existente y que la acción se monta como apertura desde URL.
+
+`SupervisorPanelTest` aprobó **5 pruebas y 32 aserciones**;
+`MaintenanceActivityCaptureTest`, **35 / 210**; `MobileCaptureWorkflowTest`,
+**1 / 22**; y `--filter=MaintenanceFinding`, **28 / 126**. La validación visual
+física en Android/Chrome e iPhone/Safari continúa pendiente. No se ejecutaron
+migraciones, seeders operativos, operaciones sobre MariaDB operativa, commit ni
+push; la suite completa queda pendiente de ejecución manual en Ubuntu.

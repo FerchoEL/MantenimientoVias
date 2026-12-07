@@ -16,7 +16,7 @@ class ViewMaintenanceService extends ViewRecord
         return [
             Action::make('captureActivities')->label('Registrar actividad')
                 ->visible(fn (MaintenanceService $record): bool => auth()->user()?->can('operate', [$record, 'maintenance.activity.create']) ?? false)
-                ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record, 'relation' => 'actividades'])),
+                ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getActivitiesCaptureUrl($record)),
             Action::make('workProgram')->label('Programa de trabajo')
                 ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record, 'relation' => 'programa'])),
             Action::make('activityHistory')->label('Mis registros')

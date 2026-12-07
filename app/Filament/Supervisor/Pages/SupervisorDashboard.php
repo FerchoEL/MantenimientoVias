@@ -43,4 +43,9 @@ class SupervisorDashboard extends Page
     {
         return MaintenanceServiceResource::getUrl('view', ['record' => $service, 'relation' => $relation]);
     }
+
+    public function captureUrl(MaintenanceService $service): string
+    {
+        return MaintenanceServiceResource::getActivitiesCaptureUrl($service);
+    }
 }

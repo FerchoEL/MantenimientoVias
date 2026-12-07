@@ -28,6 +28,7 @@ class SupervisorPanelProvider extends PanelProvider
         return $panel
             ->id('supervisor')
             ->path('supervisor')
+            ->viteTheme('resources/css/filament/supervisor/theme.css')
             ->login()
             ->colors([
                 'primary' => Color::Amber,
