@@ -2316,8 +2316,8 @@ validaciones que exijan evidencia.
 
 ### MV-054 — modelar hallazgos y fecha de detección — 2026-12-02
 
-**Estado: implementado en código y verificado en SQLite aislada; migración operativa
-pendiente.** Se añadió `MaintenanceFinding` y la migración
+**Estado: implementado en código y verificado en SQLite aislada; la migración fue
+aplicada en MariaDB de desarrollo según el contexto de MV-055.** Se añadió `MaintenanceFinding` y la migración
 `2026_12_02_180000_create_maintenance_findings_table`. Cada fila pertenece de forma
 restrictiva a un Servicio, su Periodo y el usuario capturista; `detected_at` es
 `DATE` y mantiene el día real de detección, independiente de `created_at`. El modelo
@@ -2336,3 +2336,25 @@ memoria: creación, cast y preservación de fecha, relaciones, ambas alternativa
 de ubicación, ubicación sin especificar, Periodo cruzado, fecha fuera del corte,
 ubicaciones incompatibles, FKs y no borrado. No se ejecutaron migraciones ni
 seeders operativos, operaciones sobre MariaDB real o GCS, commit ni push.
+
+### MV-055 — formulario básico de hallazgos — 2026-12-02
+
+**Estado: implementado y verificado en SQLite aislada.** Se añadió un único
+RelationManager `Hallazgos` a las páginas de Servicio de `/admin` y `/supervisor`,
+reutilizando `MaintenanceFinding`. La creación se concentra en
+`MaintenanceFindingCapture`: reautoriza al actor, determina el Servicio desde el
+contexto, asigna `created_by` en servidor y valida Periodo, fecha, descripción y
+ubicación antes de persistir. No requirió migraciones adicionales.
+
+La lista queda acotada al Servicio actual y muestra fecha de detección,
+descripción, Periodo, ubicación, capturista y fecha de captura. Sólo permite
+detalle; no se habilitaron edición ni eliminación. La ubicación sigue opcional.
+Como regla conservadora temporal, no se admiten fechas futuras ni capturas en
+Periodos cerrados hasta contar con una decisión sobre retrospectiva.
+
+`MaintenanceFindingCaptureTest` aprobó **9 pruebas y 49 aserciones**. También
+aprobaron `--filter=MaintenanceFinding` (**21 / 94**),
+`--filter=MaintenanceActivityCapture` (**35 / 203**) y `SupervisorPanelTest`
+(**5 / 27**), todos en SQLite en memoria. No se ejecutaron migraciones ni seeders
+operativos, operaciones GCS, commit o push. La suite completa queda pendiente de
+ejecución manual en Ubuntu.

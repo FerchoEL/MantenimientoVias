@@ -681,6 +681,19 @@ un Cambio de esa Planta. No se guarda `plant_id` porque se deriva del Servicio.
 No hay prioridad, severidad, estado, atención, actividad correctiva, fotografías,
 inventario ni relación con el Programa.
 
+### MV-055 — formulario básico de hallazgos
+
+La captura se realiza desde la relación `findings` del Servicio autorizado. El
+formulario no recibe ni persiste desde el navegador el Servicio ni `created_by`:
+ambos se resuelven en el servidor. Sólo ofrece Periodos `open` del Servicio; el
+servidor vuelve a exigir que el Periodo coincida con el Servicio, contenga
+`detected_at` y no esté cerrado. La ubicación es opcional y, si se informa, sólo
+acepta Vía con Tramo activos o Cambio activo de la Planta del Servicio.
+
+La consulta se carga con Periodo, capturista y ubicación para evitar consultas por
+fila y se ordena por `detected_at DESC, id DESC`. MV-055 no altera la tabla ni
+añade campos de atención, estado, fotografías o resolución.
+
 ### MV-042 — ubicación real
 
 Toda actividad diaria nueva debe conservar un `track_section_id` junto con su Vía derivada, o un `track_switch_id`; ninguna referencia representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. No se permite la captura general ni sin ubicación; los registros históricos existentes no se modifican. Los nombres históricos de ubicación ya existentes se conservan en la actividad.

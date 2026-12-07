@@ -969,3 +969,25 @@ pendiente es si la futura captura deberá exigir ubicación y qué tratamiento t
 la detección retrospectiva cuando el Periodo ya esté cerrado; MV-054 no bloquea
 esa captura ni crea estados, prioridad, severidad, atención, fotografías,
 actividades correctivas, inventario, Programa, permisos o interfaz.
+
+## MV-055 — formulario básico de hallazgos — 2026-12-02
+
+Responsable funcional: usuario responsable del proyecto. La captura y consulta se
+integran como la relación **Hallazgos** dentro del Servicio de mantenimiento en
+los paneles `/admin` y `/supervisor`; no se crea un recurso ni navegación global
+adicional. Administrador, Jefe de supervisores y Supervisor usan el mismo
+formulario desde un Servicio autorizado. Para Supervisor, la asignación vigente
+del Servicio y la fecha de detección se verifican nuevamente en servidor.
+
+El Servicio se deriva del contexto autorizado y `created_by` del usuario
+autenticado; ninguno se toma del navegador. El Periodo debe ser abierto, del
+Servicio y contener `detected_at`. Como todavía no existe una aprobación para
+capturas retrospectivas, se bloquean provisionalmente los Periodos cerrados. La
+fecha futura también se rechaza de forma conservadora; `created_at` sigue siendo
+el instante de captura y no sustituye la fecha detectada.
+
+La ubicación continúa siendo opcional: puede omitirse, ser Vía más Tramo activos
+de la Planta del Servicio, o Cambio activo de esa Planta, sin combinar opciones.
+La consulta se limita al Servicio actual, ordena por fecha de detección e id
+descendentes, y permite sólo detalle. No hay edición, eliminación, estados,
+prioridad, seguimiento, actividades correctivas ni fotografías de hallazgos.
