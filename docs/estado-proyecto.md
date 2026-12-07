@@ -2432,3 +2432,26 @@ la URL, la autorización existente y que la acción se monta como apertura desde
 física en Android/Chrome e iPhone/Safari continúa pendiente. No se ejecutaron
 migraciones, seeders operativos, operaciones sobre MariaDB operativa, commit ni
 push; la suite completa queda pendiente de ejecución manual en Ubuntu.
+
+### MV-058 — demostración de captura y evidencias — 2026-12-07
+
+**Estado: guion reproducible y validación automatizada preparados; demostración
+real pendiente.** El guion operativo está en `docs/demo-mv058.md`. Define los
+datos mínimos de prueba aislados —Servicio activo, Periodo abierto, asignación
+vigente de Supervisor, Programa, partida y ubicaciones de la Planta— y recorre
+captura programada y no programada, avance, historial, hallazgos y evidencias sin
+crear registros en MariaDB operativa.
+
+La ejecución de preparación aprobó `SupervisorPanelTest` (**5 / 33**),
+`MobileCaptureWorkflowTest` (**1 / 22**), `MaintenanceActivityCaptureTest`
+(**35 / 210**), `MaintenanceFindingCaptureTest` (**9 / 49**), las evidencias de
+actividad (**33 / 210**) y las evidencias de hallazgos (**7 / 32**), todas con
+SQLite y Storage falso. Pint y `git diff --check` aprobaron. El guion conserva que
+las fotografías son opcionales, comprueba límites, rutas privadas, WebP principal
+y miniatura, y no afirma validación contra GCS real ni presentación a usuarios.
+
+Quedan pendientes la demostración con participantes, la comprobación física de
+Android Chrome e iPhone Safari —incluidas las alternativas del selector nativo de
+cámara/archivos— y una prueba GCS contra un bucket aislado. No se ejecutaron
+migraciones, seeders operativos, operaciones GCS reales ni cambios sobre datos
+operativos; tampoco se ejecutó commit ni push para MV-058.
