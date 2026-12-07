@@ -2455,3 +2455,19 @@ Android Chrome e iPhone Safari —incluidas las alternativas del selector nativo
 cámara/archivos— y una prueba GCS contra un bucket aislado. No se ejecutaron
 migraciones, seeders operativos, operaciones GCS reales ni cambios sobre datos
 operativos; tampoco se ejecutó commit ni push para MV-058.
+
+### MV-059 — diseño de catálogo global de materiales — 2026-12-07
+
+**Estado: diseño documental completado; sin implementación.** Se documentó el
+catálogo maestro global y la relación operativa independiente por Planta en
+`docs/diseno-catalogo-materiales-mv059.md`. Cada código KP, incluido N/R, es un
+material distinto con código único y PK técnica; `plant_materials` será una
+relación única reutilizable al reactivar, con estado local separado del estado
+global. El diseño no incorpora existencias, movimientos, ajustes ni conversiones.
+
+No se localizó el archivo fuente del catálogo KP en el repositorio; KP077 y KP257
+quedan bloqueados para revisión humana antes de cualquier importación. Las unidades
+por material, el efecto de la baja global y una posible condición adicional de
+saldo permanecen pendientes de aprobación. No se modificó código funcional, BD,
+roles, permisos, GCS ni datos operativos; no se ejecutaron migraciones, seeders,
+importaciones, commit ni push.

@@ -696,6 +696,28 @@ El código se normaliza recortando sus extremos, conserva formato y ceros signif
 
 La unidad predeterminada se selecciona exclusivamente desde el catálogo de unidades. Se permite ausencia de unidad para compatibilidad histórica. Una nueva asignación debe usar una unidad activa; una relación previa permanece válida al desactivarse la unidad y puede consultarse o corregirse por los roles administradores. Esta corrección no agrega permisos, inventario, planificación, actividades ejecutadas ni snapshots; el futuro módulo de captura deberá conservar los valores históricos que aplique.
 
+## MV-059 — catálogo global de materiales y habilitación por Planta — 2026-12-07
+
+Responsable funcional: K&P Group, solicitud MV-059. Se aprueba un catálogo
+maestro global de materiales y que cada código KP sea una identidad independiente:
+en particular, `N` y `R` son materiales distintos aunque compartan descripción y
+no se convierten automáticamente. El código oficial es único globalmente, usa una
+PK técnica independiente y conserva referencias históricas.
+
+La selección operativa por Planta se diseña como relación futura única
+Planta–Material, no como copia del maestro. Sus estados son no agregado,
+habilitado y deshabilitado; habilitar, deshabilitar y reactivar son independientes
+por Planta, no generan existencias o movimientos y reactivar reutiliza la relación
+histórica. Se prohíbe borrar la relación por una baja local.
+
+Pendientes expresos antes de implementar: unidad oficial por material, efecto
+operativo de una baja global sobre relaciones locales previamente habilitadas,
+auditoría por usuario y cualquier condición de saldo adicional a la identidad
+`N/R`. La fuente de catálogo no está en el repositorio; KP077 y KP257 requieren
+revisión humana previa a una importación. MV-059 no implementa tablas, modelos,
+permisos, importación ni inventario; el detalle está en
+`diseno-catalogo-materiales-mv059.md`.
+
 ## MV-034 — base del programa por Servicio — 2026-11-17
 
 Responsable funcional: usuario responsable del proyecto. Implementación y decisiones
