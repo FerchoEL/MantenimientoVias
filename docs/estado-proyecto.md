@@ -2358,3 +2358,25 @@ aprobaron `--filter=MaintenanceFinding` (**21 / 94**),
 (**5 / 27**), todos en SQLite en memoria. No se ejecutaron migraciones ni seeders
 operativos, operaciones GCS, commit o push. La suite completa queda pendiente de
 ejecución manual en Ubuntu.
+
+### MV-056 — fotografías de hallazgos — 2026-12-07
+
+**Estado: implementado y verificado en SQLite aislada; migración operativa
+pendiente.** Se añadió `MaintenanceFindingEvidence` con su tabla restrictiva y el
+flujo de carga privado. Las imágenes JPEG, PNG o WebP válidas reutilizan el
+normalizador y optimizador existente para generar WebP principal y miniatura; la
+ruta interna se separa de actividades y el disk se conserva por fila.
+
+El formulario de Hallazgos permite adjuntar de forma opcional hasta dos imágenes
+en la creación y las acciones del listado permiten agregar o consultar las fotos
+posteriormente. La carga valida capacidad y autorización en servidor, limpia los
+archivos nuevos si falla y no permite adjuntos en Periodos cerrados. La consulta
+se transmite por rutas autenticadas con cabeceras privadas; no genera URLs
+públicas. No se añadieron estados, eliminación, GCS real ni cambios a evidencias
+de actividades.
+
+`MaintenanceFindingEvidenceUploadTest` aprobó **7 pruebas y 32 aserciones**;
+el conjunto dirigido `MaintenanceFinding` aprobó **28 / 126** y
+`MaintenanceActivityEvidenceUploadTest` **25 / 188**, en SQLite y Storage fake.
+No se ejecutaron migraciones ni seeders operativos, GCS real, commit o push. La
+suite completa queda pendiente de ejecución manual en Ubuntu.

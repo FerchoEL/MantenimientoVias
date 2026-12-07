@@ -11,12 +11,30 @@ use App\Models\TrackSwitch;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class MaintenanceFindingCapture
 {
+    /** @param array<string, mixed> $data
+     * @param  array<int, UploadedFile>  $photos
+     */
+    public function createWithPhotos(User $actor, int $serviceId, array $data, array $photos): MaintenanceFinding
+    {
+        if ($photos === []) {
+            return $this->create($actor, $serviceId, $data);
+        }
+
+        return DB::transaction(function () use ($actor, $serviceId, $data, $photos): MaintenanceFinding {
+            $finding = $this->create($actor, $serviceId, $data);
+            app(MaintenanceFindingEvidenceUpload::class)->upload($actor, $serviceId, $finding->id, $photos);
+
+            return $finding;
+        });
+    }
+
     /** @param array<string, mixed> $data */
     public function create(User $actor, int $serviceId, array $data): MaintenanceFinding
     {

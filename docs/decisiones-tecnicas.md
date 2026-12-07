@@ -991,3 +991,17 @@ de la Planta del Servicio, o Cambio activo de esa Planta, sin combinar opciones.
 La consulta se limita al Servicio actual, ordena por fecha de detección e id
 descendentes, y permite sólo detalle. No hay edición, eliminación, estados,
 prioridad, seguimiento, actividades correctivas ni fotografías de hallazgos.
+
+## MV-056 — fotografías de hallazgos — 2026-12-07
+
+Las fotografías de hallazgos son opcionales. Se aprueba un límite operativo
+provisional configurable de dos por hallazgo, independiente de los límites de
+actividades. Cada imagen se valida, normaliza y optimiza con el flujo WebP y
+miniatura privada existente; se conserva el disk y nunca se generan URLs públicas.
+
+La carga inicial y posterior se autorizan en servidor contra el Servicio y el
+hallazgo. Se bloquea de forma provisional el adjunto en Periodos cerrados, igual
+que la captura MV-055, hasta definir capturas retrospectivas. La lectura histórica
+requiere sólo autorización de consulta del hallazgo, no las condiciones actuales
+de escritura. No hay eliminación, edición, estados, seguimiento ni fotografías
+obligatorias.

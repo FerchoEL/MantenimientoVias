@@ -6,6 +6,7 @@ use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\MaintenanceFindingCapture;
+use App\MaintenanceFindingEvidenceUpload;
 use App\MaintenancePeriodStatus;
 use App\Models\MaintenanceFinding;
 use App\Models\MaintenancePeriod;
@@ -16,6 +17,7 @@ use App\Models\TrackSwitch;
 use Filament\Actions\Action;
 use Filament\Actions\CreateAction;
 use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
 use Filament\Forms\Components\Select;
@@ -31,6 +33,7 @@ use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\HtmlString;
 use Illuminate\Validation\ValidationException;
 
 class FindingsRelationManager extends RelationManager
@@ -98,6 +101,12 @@ class FindingsRelationManager extends RelationManager
                         $set('track_section_id', null);
                     }),
             ])->columns(2),
+            Section::make('Fotografías del hallazgo')->schema([
+                FileUpload::make('photos')->label('Fotografías')->multiple()->maxFiles((int) config('maintenance.finding_evidence.max_files'))
+                    ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])
+                    ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))->storeFiles(false)
+                    ->helperText('Opcional: hasta '.config('maintenance.finding_evidence.max_files').' fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo.'),
+            ])->columnSpanFull(),
         ]);
     }
 
@@ -122,7 +131,10 @@ class FindingsRelationManager extends RelationManager
                     ->authorize(fn (): bool => auth()->user()?->can('create', [MaintenanceFinding::class, $this->getOwnerRecord()]) ?? false)
                     ->using(function (array $data): MaintenanceFinding {
                         try {
-                            return app(MaintenanceFindingCapture::class)->create(auth()->user(), $this->getOwnerRecord()->id, $data);
+                            $photos = array_values($data['photos'] ?? []);
+                            unset($data['photos']);
+
+                            return app(MaintenanceFindingCapture::class)->createWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $data, $photos);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 
@@ -131,6 +143,40 @@ class FindingsRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
+                Action::make('addPhotos')->label('Agregar fotografías')->modalHeading('Agregar fotografías')->modalSubmitActionLabel('Guardar fotografías')
+                    ->authorize(fn (MaintenanceFinding $record): bool => auth()->user()?->can('create', [MaintenanceFinding::class, $this->getOwnerRecord()]) ?? false)
+                    ->visible(fn (MaintenanceFinding $record): bool => $record->evidences()->count() < (int) config('maintenance.finding_evidence.max_files'))
+                    ->schema([
+                        Placeholder::make('photo_capacity')->label('Capacidad disponible')->content(fn (MaintenanceFinding $record): string => sprintf('%d de %d fotografías utilizadas.', $record->evidences()->count(), config('maintenance.finding_evidence.max_files'))),
+                        FileUpload::make('photos')->label('Fotografías')->multiple()->required()
+                            ->maxFiles(fn (MaintenanceFinding $record): int => max(1, (int) config('maintenance.finding_evidence.max_files') - $record->evidences()->count()))
+                            ->acceptedFileTypes(['image/jpeg', 'image/png', 'image/webp'])->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))->storeFiles(false),
+                    ])
+                    ->action(function (MaintenanceFinding $record, array $data): void {
+                        try {
+                            app(MaintenanceFindingEvidenceUpload::class)->upload(auth()->user(), $this->getOwnerRecord()->id, $record->id, array_values($data['photos'] ?? []));
+                        } catch (ValidationException $exception) {
+                            Notification::make()->title($exception->validator->errors()->first())->danger()->send();
+
+                            throw $exception;
+                        }
+                    }),
+                Action::make('viewPhotos')->label('Ver fotografías')->modalHeading('Fotografías del hallazgo')->modalSubmitAction(false)->modalCancelActionLabel('Cerrar')
+                    ->authorize(fn (MaintenanceFinding $record): bool => auth()->user()?->can('view', $record) ?? false)
+                    ->schema([
+                        Placeholder::make('photos')->label('Fotografías registradas')->content(function (MaintenanceFinding $record): HtmlString {
+                            $photos = $record->evidences()->with('uploadedBy')->get();
+                            if ($photos->isEmpty()) {
+                                return new HtmlString('Este hallazgo no tiene fotografías registradas.');
+                            }
+
+                            return new HtmlString($photos->map(fn ($photo): string => sprintf(
+                                '<p><a href="%s" target="_blank" rel="noopener"><img src="%s" alt="Miniatura de fotografía %d" loading="lazy" style="max-width: 320px; height: auto;"></a><br>%s — %s</p>',
+                                e(route('maintenance-finding-evidences.show', $photo)), e(route('maintenance-finding-evidences.thumbnail', $photo)), $photo->id,
+                                e($photo->created_at->format('d/m/Y H:i')), e($photo->uploadedBy->name),
+                            ))->implode(''));
+                        }),
+                    ]),
                 Action::make('viewFinding')->label('Ver detalle')->modalHeading('Detalle del hallazgo')->modalSubmitAction(false)->modalCancelActionLabel('Cerrar')
                     ->authorize(fn (MaintenanceFinding $record): bool => auth()->user()?->can('view', $record) ?? false)
                     ->schema([

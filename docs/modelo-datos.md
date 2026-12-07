@@ -694,6 +694,19 @@ La consulta se carga con Periodo, capturista y ubicación para evitar consultas 
 fila y se ordena por `detected_at DESC, id DESC`. MV-055 no altera la tabla ni
 añade campos de atención, estado, fotografías o resolución.
 
+### MV-056 — evidencias fotográficas de hallazgos
+
+`maintenance_finding_evidences` conserva una imagen por fila con FK restrictiva a
+`maintenance_findings` y a `users.uploaded_by`. Guarda disk, rutas relativas
+privadas principal y miniatura, nombre original, MIME final WebP, dimensiones,
+tamaño y orden. La combinación `(disk, path)` es única y la tabla se consulta por
+hallazgo y orden. No contiene binarios, URLs públicas ni referencia a actividades.
+
+Las rutas son `maintenance/services/{service_id}/findings/{finding_id}/{uuid}.webp`
+y su miniatura `-thumb.webp`. El máximo provisional configurable es dos imágenes
+por hallazgo. Las FKs y el modelo rechazan borrado; la carga valida el límite bajo
+bloqueo y compensa sólo los archivos nuevos si falla la transacción.
+
 ### MV-042 — ubicación real
 
 Toda actividad diaria nueva debe conservar un `track_section_id` junto con su Vía derivada, o un `track_switch_id`; ninguna referencia representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. No se permite la captura general ni sin ubicación; los registros históricos existentes no se modifican. Los nombres históricos de ubicación ya existentes se conservan en la actividad.

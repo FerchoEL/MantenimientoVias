@@ -13,6 +13,11 @@ return [
         'thumbnail_webp_quality' => (int) env('MAINTENANCE_EVIDENCE_THUMBNAIL_WEBP_QUALITY', 75),
     ],
 
+    'finding_evidence' => [
+        'disk' => env('MAINTENANCE_FINDING_EVIDENCE_DISK', 'local'),
+        'max_files' => (int) env('MAINTENANCE_FINDING_EVIDENCE_MAX_FILES', 2),
+    ],
+
     'sketch' => [
         'directory' => 'mantenimiento-vias/croquis/vias',
         'max_upload_kilobytes' => (int) env('MAINTENANCE_SKETCH_MAX_UPLOAD_KILOBYTES', 10240),

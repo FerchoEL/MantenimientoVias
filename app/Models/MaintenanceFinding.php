@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -137,6 +138,11 @@ class MaintenanceFinding extends Model
     public function trackSwitch(): BelongsTo
     {
         return $this->belongsTo(TrackSwitch::class);
+    }
+
+    public function evidences(): HasMany
+    {
+        return $this->hasMany(MaintenanceFindingEvidence::class)->orderBy('sort_order')->orderBy('id');
     }
 
     protected function casts(): array
