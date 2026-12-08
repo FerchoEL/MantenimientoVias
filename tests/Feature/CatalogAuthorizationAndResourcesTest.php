@@ -33,16 +33,29 @@ class CatalogAuthorizationAndResourcesTest extends DatabaseTestCase
     {
         $this->seed(RolePermissionSeeder::class);
 
-        $this->assertSame(47, Permission::count());
-        $this->assertCount(47, Role::findByName('Administrador', 'web')->permissions);
-        $this->assertCount(47, Role::findByName('Jefe de supervisores', 'web')->permissions);
-        $this->assertCount(20, Role::findByName('Supervisor', 'web')->permissions);
-        $this->assertFalse(Role::findByName('Supervisor', 'web')->hasPermissionTo('maintenance.client.view'));
-        $this->assertTrue(Role::findByName('Administrador', 'web')->hasPermissionTo('maintenance.plant.manage'));
-        $this->assertTrue(Role::findByName('Administrador', 'web')->hasPermissionTo('maintenance.track.manage'));
-        $this->assertTrue(Role::findByName('Jefe de supervisores', 'web')->hasPermissionTo('maintenance.track-switch.view'));
-        $this->assertFalse(Role::findByName('Supervisor', 'web')->hasPermissionTo('maintenance.track.view'));
-        $this->assertFalse(Role::findByName('Supervisor', 'web')->hasPermissionTo('maintenance.track-switch.manage'));
+        $administrator = Role::findByName('Administrador', 'web');
+        $jefe = Role::findByName('Jefe de supervisores', 'web');
+        $supervisor = Role::findByName('Supervisor', 'web');
+
+        $this->assertSame(50, Permission::count());
+        $this->assertCount(50, $administrator->permissions);
+        $this->assertCount(46, $jefe->permissions);
+        $this->assertCount(20, $supervisor->permissions);
+        $this->assertTrue($administrator->hasPermissionTo('maintenance.plant.manage'));
+        $this->assertTrue($administrator->hasPermissionTo('maintenance.track.manage'));
+        $this->assertTrue($administrator->hasPermissionTo('maintenance.material-group.update'));
+        $this->assertTrue($jefe->hasPermissionTo('maintenance.track-switch.view'));
+        $this->assertTrue($jefe->hasPermissionTo('maintenance.material.view'));
+        $this->assertTrue($jefe->hasPermissionTo('maintenance.material-group.view'));
+        $this->assertFalse($jefe->hasPermissionTo('maintenance.material.create'));
+        $this->assertFalse($jefe->hasPermissionTo('maintenance.material.update'));
+        $this->assertFalse($jefe->hasPermissionTo('maintenance.material-group.create'));
+        $this->assertFalse($jefe->hasPermissionTo('maintenance.material-group.update'));
+        $this->assertFalse($supervisor->hasPermissionTo('maintenance.client.view'));
+        $this->assertFalse($supervisor->hasPermissionTo('maintenance.track.view'));
+        $this->assertFalse($supervisor->hasPermissionTo('maintenance.track-switch.manage'));
+        $this->assertFalse($supervisor->hasPermissionTo('maintenance.material.create'));
+        $this->assertFalse($supervisor->hasPermissionTo('maintenance.material-group.update'));
     }
 
     public function test_policies_match_the_approved_catalog_matrix(): void

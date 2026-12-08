@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -81,6 +82,12 @@ class Material extends Model
     public function materialGroup(): BelongsTo
     {
         return $this->belongsTo(MaterialGroup::class);
+    }
+
+    /** @return HasMany<PlantMaterial, $this> */
+    public function plantMaterials(): HasMany
+    {
+        return $this->hasMany(PlantMaterial::class);
     }
 
     #[Scope]

@@ -761,8 +761,37 @@ puede guardar sin seleccionar una unidad activa. No se crean unidades ni
 materiales a partir de la fuente externa, ni se infieren unidades o conversiones.
 
 Pendientes: confirmar operativamente Pieza para materiales no discretos, recibir y
-depurar el catálogo oficial —incluidos KP077 y KP257—, definir la dimensión de
-condición de futuros saldos y desarrollar la relación `plant_materials` en MV-061.
+depurar el catálogo oficial —incluidos KP077 y KP257— y definir la dimensión de
+condición de futuros saldos. La relación `plant_materials` se implementa en
+MV-061 bajo la decisión siguiente.
+
+## MV-061 — material habilitado por Planta — 2026-12-08
+
+Responsable funcional: K&P Group, solicitud MV-061. `plant_materials` representa
+la habilitación local con identidad técnica estable: `plant_id` y `material_id`
+son FKs obligatorias y restrictivas; `is_enabled` es booleano con valor inicial
+verdadero; y el único compuesto `(plant_id, material_id)` impide duplicados. No
+guarda código, descripción, grupo, tipo, unidad, saldo, condición ni movimientos.
+No se añadieron índices adicionales: la FK de `material_id` y el prefijo de Planta
+del único compuesto cubren las consultas previstas; `is_enabled` no justifica por
+sí solo un índice de baja selectividad.
+
+`Plant::plantMaterials()` y `Material::plantMaterials()` exponen únicamente la
+relación sin filtros implícitos. La disponibilidad de uso ordinario se consulta de
+forma explícita: material global activo, asociación existente y `is_enabled=true`.
+La baja global preserva la fila y su estado local; la reactivación global tampoco
+reactiva una baja local. Habilitar/reactivar exige material global activo;
+deshabilitar sólo cambia el indicador local. Repetir una operación no crea otra
+fila y reactivar conserva el mismo ID. Nuevo y Recobro siguen siendo materiales
+independientes por Planta.
+
+La asociación no admite cambio ordinario de Planta o material ni borrado mediante
+instancias Eloquent; las FKs restrictivas preservan referencias. No se agregaron
+auditoría de actor, saldos, movimientos, inventario ni interfaz Filament. La
+autorización reutiliza `maintenance.plant-material.manage` junto con el alcance
+actual de actualización de Planta: Administrador y Jefe de supervisores pueden
+operar; Supervisor queda denegado. MV-061 modela y prueba la relación; la
+administración visual queda expresamente diferida a MV-062.
 
 ## MV-034 — base del programa por Servicio — 2026-11-17
 

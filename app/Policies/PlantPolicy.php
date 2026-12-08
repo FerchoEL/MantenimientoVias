@@ -39,6 +39,11 @@ class PlantPolicy
         return $user->can('maintenance.plant.manage');
     }
 
+    public function manageMaterials(User $user, Plant $plant): bool
+    {
+        return $user->can('maintenance.plant-material.manage') && $this->update($user, $plant);
+    }
+
     /**
      * Determine whether the user can delete the model.
      */

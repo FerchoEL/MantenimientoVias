@@ -2505,4 +2505,34 @@ Las pruebas dirigidas `MaterialCatalogTest`, `MaterialGroupCatalogTest`,
 aprobaron **33 pruebas / 326 aserciones** con SQLite aislado y claves foráneas
 activas. Pint y `git diff --check` aprobaron. No se ejecutó la suite completa,
 migraciones ni seeders sobre MariaDB operativa; no se importaron materiales ni se
-ejecutó commit o push. MV-061/MV-062 permanecen pendientes.
+ejecutó commit o push. MV-061 se registra a continuación; MV-062 permanece
+pendiente.
+
+### MV-061 — material habilitado por Planta — 2026-12-08
+
+**Estado: implementado y validado en SQLite aislado; migración operativa e
+interfaz MV-062 pendientes de autorización.** Se agregó la migración pendiente
+`create_plant_materials_table`: PK técnica, FKs restrictivas a `plants` y
+`materials`, booleano `is_enabled` por defecto verdadero, timestamps y único
+`(plant_id, material_id)`. No contiene catálogo duplicado, cantidades, saldos,
+condición, movimientos ni relaciones con inventario. Las relaciones
+`Plant::plantMaterials()` y `Material::plantMaterials()` no ocultan registros;
+la disponibilidad se consulta mediante un scope explícito que exige material
+global activo y habilitación local.
+
+`PlantMaterial::enable()` y `disable()` reutilizan transacción, bloqueo de
+material y la autorización `maintenance.plant-material.manage` más el alcance
+actual de Planta. Admin y Jefe de supervisores están autorizados; Supervisor no.
+Habilitar/reactivar exige material global activo, conserva la misma fila e ID y
+es idempotente; deshabilitar es local e idempotente. El modelo impide cambio de
+identidad y borrado Eloquent; las FKs impiden borrar Planta o Material referidos.
+No se sincronizan bajas globales y locales, ni se tocaron N/R, importación,
+existencias, movimientos, interfaces, datos operativos, seeders o migraciones
+MariaDB.
+
+`PlantMaterialTest` aprobó **9 pruebas / 43 aserciones** con SQLite `:memory:` y
+FKs activas: independencia Planta/N-R, único compuesto, reactivación sin
+duplicado, disponibilidad explícita, material inactivo, integridad, autorización
+y rechazos de referencias inválidas. La migración queda pendiente de revisión y
+ejecución autorizada; MV-062 conserva como pendiente exclusivo la interfaz para
+administrar el catálogo habilitado por Planta.

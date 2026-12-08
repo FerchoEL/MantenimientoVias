@@ -16,7 +16,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_activity_categories/types` | categoría, concepto, subopción, unidad, location_type, inventory_behavior | conceptos jerarquizados |
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
-| `materials`, `plant_materials`, `inventory_movements` | catálogo maestro global; habilitación por Planta; saldos y movimientos futuros | `materials.code` único; `materials.unit_id` obligatorio y restrictivo; relación Planta/material única pendiente de MV-061; dimensión de condición pendiente de precisar para saldos futuros |
+| `materials`, `plant_materials`, `inventory_movements` | catálogo maestro global; habilitación por Planta; saldos y movimientos futuros | `materials.code` único; `materials.unit_id` obligatorio y restrictivo; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; dimensión de condición pendiente de precisar para saldos futuros |
 | `maintenance_period_inventories` | opening, entries, exits, adjustments, closing | resumen congelado |
 | `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
 | `maintenance_reports` + pivotes/revisiones | periodo único, folio único, selección, auditoría, pdf | PDF oficial después aprobación |
@@ -36,9 +36,12 @@ grupo sólo pueden asignarse si están activos; el formulario propone `Pieza (pz
 activa por su nombre y símbolo, no por un ID supuesto. No hay conversiones ni
 cantidades.
 
-La relación local futura tendrá PK técnica, FKs restrictivas a Planta y
-Material, `is_enabled` y unique `(plant_id, material_id)`; se reactiva la misma
-fila, no se duplica ni borra histórico.
+Desde MV-061, la relación local `plant_materials` tiene PK técnica, FKs
+restrictivas a Planta y Material, `is_enabled` y unique `(plant_id, material_id)`;
+se reactiva la misma fila, no se duplica ni borra histórico. Sus relaciones
+Eloquent son `Plant::plantMaterials()` y `Material::plantMaterials()`; no hay
+filtro implícito, pues la disponibilidad se consulta explícitamente combinando
+material global activo y habilitación local.
 
 No se almacenan existencias ni movimientos en estas dos entidades. La baja local
 no afecta otras Plantas, existencias ni relaciones históricas. Una baja global

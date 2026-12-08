@@ -1,8 +1,9 @@
 # MV-059 — Diseño del catálogo global de materiales
 
-Fecha: 2026-12-07. MV-059 documentó el diseño; MV-060 implementó exclusivamente
-el maestro `materials`, su Policy y Resource administrativo. Siguen fuera del
-alcance las relaciones por Planta, importadores, existencias y movimientos.
+Fecha: 2026-12-07. MV-059 documentó el diseño; MV-060 implementó el maestro
+`materials`, su Policy y Resource administrativo, y MV-061 modeló la relación
+local `plant_materials`. Siguen fuera del alcance el importador operativo,
+existencias, movimientos e interfaz de administración por Planta.
 
 ## Decisiones aprobadas
 
@@ -101,7 +102,7 @@ permite elegir otra unidad activa. No se infieren unidades desde la descripción
 no se crean unidades duplicadas y no hay conversiones. La aplicación general de
 Pieza, especialmente para balasto, continúa pendiente de confirmación operativa.
 
-### Catálogo de Planta futuro: `plant_materials`
+### Catálogo de Planta implementado en MV-061: `plant_materials`
 
 | Campo propuesto | Regla de diseño |
 | --- | --- |
@@ -111,18 +112,21 @@ Pieza, especialmente para balasto, continúa pendiente de confirmación operativ
 | `is_enabled` | Booleano local, por defecto habilitado al agregar. |
 | Timestamps | Fecha de primera incorporación y última habilitación/deshabilitación. |
 
-Restricciones necesarias en MV-061:
+Restricciones implementadas en MV-061:
 
 - índice único `(plant_id, material_id)`;
 - FKs restrictivas, sin cascadas de borrado histórico;
 - reactivación mediante actualización de la fila existente;
-- consulta y escritura acotadas por Planta y autorizadas en servidor;
+- consulta y escritura de dominio acotadas por Planta y autorizadas en servidor;
 - ninguna columna que duplique `code`, `name`, `type`, grupo o unidad del
   material maestro.
 
 No se proponen actor de creación/actualización adicionales: los catálogos actuales
 no los almacenan. Si la auditoría por usuario se exige para altas y bajas locales,
-deberá aprobarse explícitamente antes de añadir campos.
+deberá aprobarse explícitamente antes de añadir campos. El modelo bloquea el
+cambio ordinario de `plant_id`/`material_id` y el borrado Eloquent; las FKs
+restrictivas conservan integridad. La interfaz de administración no forma parte
+de MV-061 y queda para MV-062.
 
 ## Estado global y estado local
 
@@ -150,19 +154,20 @@ mutable ni permitir una conversión automática de un código a otro. MV-063 deb
 definir si existe una dimensión de condición adicional y, de existir, su conjunto
 de valores y relación con el saldo, sin alterar esta identidad de material.
 
-## Autorización implementada para el maestro global
+## Autorización del maestro global y relación local
 
-| Operación futura | Permiso existente | Propuesta de perfiles |
+| Operación | Permiso existente | Perfiles |
 | --- | --- | --- |
 | Consultar material maestro | `maintenance.material.view` | Administrador, Jefe y Supervisor dentro de su consulta autorizada. |
 | Alta, edición, activación y desactivación global | `maintenance.material.create` / `maintenance.material.update` | Sólo Administrador; Jefe conserva consulta y Supervisor denegado. |
-| Agregar, habilitar, deshabilitar o reactivar material de Planta | `maintenance.plant-material.manage` | Administrador y Jefe de supervisores; Supervisor denegado. |
+| Agregar, habilitar, deshabilitar o reactivar material de Planta | `maintenance.plant-material.manage` + alcance de actualización de Planta | Administrador y Jefe de supervisores; Supervisor denegado. |
 | Movimientos futuros | `maintenance.inventory.move` / `maintenance.inventory.adjust` | Fuera de MV-059; aplicar las Policies y alcance por Planta que se aprueben. |
 
-Los permisos ya existen en el seeder, pero no hay modelos, Policies ni un modelo
-de delegación administrativa por Planta. Mientras esa delegación no exista, los
-roles administrativos actuales son el único alcance comprobable; no se infiere una
-autorización granular nueva para una Planta concreta.
+Los permisos ya existen en el seeder. MV-061 reutiliza `PlantPolicy::manageMaterials`
+para combinar ese permiso con el alcance existente de Planta, sin una Policy ni
+permiso paralelo. Mientras no exista delegación administrativa por Planta, los
+roles administrativos actuales son el único alcance comprobable; no se infiere
+autorización granular nueva.
 
 ## Fuente oficial e incidencias
 

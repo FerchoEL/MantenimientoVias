@@ -67,4 +67,10 @@ class Plant extends Model
     {
         return $this->hasMany(MaintenanceService::class);
     }
+
+    /** @return HasMany<PlantMaterial, $this> */
+    public function plantMaterials(): HasMany
+    {
+        return $this->hasMany(PlantMaterial::class);
+    }
 }
