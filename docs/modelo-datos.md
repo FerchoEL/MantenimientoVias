@@ -16,27 +16,36 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_activity_categories/types` | categoría, concepto, subopción, unidad, location_type, inventory_behavior | conceptos jerarquizados |
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
-| `materials`, `plant_materials`, `inventory_movements` | catálogo maestro global; habilitación por Planta; saldos y movimientos futuros | `materials.code` único; relación Planta/material única; dimensión de condición pendiente de precisar para saldos futuros; transacciones |
+| `materials`, `plant_materials`, `inventory_movements` | catálogo maestro global; habilitación por Planta; saldos y movimientos futuros | `materials.code` único; `materials.unit_id` obligatorio y restrictivo; relación Planta/material única pendiente de MV-061; dimensión de condición pendiente de precisar para saldos futuros |
 | `maintenance_period_inventories` | opening, entries, exits, adjustments, closing | resumen congelado |
 | `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
 | `maintenance_reports` + pivotes/revisiones | periodo único, folio único, selección, auditoría, pdf | PDF oficial después aprobación |
 
-## MV-059 — catálogo global de materiales (diseño, sin implementar)
+## MV-059 / MV-060 — catálogo global de materiales
 
 El diseño aprobado separa `materials` como maestro global y `plant_materials`
 como habilitación local sin copia de atributos. Cada código KP identifica un
 material independiente, incluido Nuevo/Recobro; `N` y `R` no son conversiones de
-saldo. El futuro maestro tendrá PK técnica, código único global, descripción no
-única, grupo, tipo `N/R`, unidad de `maintenance_units` pendiente de validar y
-estado global. La relación local tendrá PK técnica, FKs restrictivas a Planta y
+saldo. Desde MV-060, `material_groups` es el catálogo global administrable con
+`id`, `name` único, `is_active` y timestamps. `materials` tiene PK técnica,
+`code` único global (máximo 30, normalizado en mayúsculas y sin espacios
+externos), `name` no único (máximo 160), `material_group_id` obligatorio con FK
+restrictiva a `material_groups`, `type` `N/R`, `unit_id` obligatorio con FK
+restrictiva a `maintenance_units`, `is_active` y timestamps. La unidad y el
+grupo sólo pueden asignarse si están activos; el formulario propone `Pieza (pza)`
+activa por su nombre y símbolo, no por un ID supuesto. No hay conversiones ni
+cantidades.
+
+La relación local futura tendrá PK técnica, FKs restrictivas a Planta y
 Material, `is_enabled` y unique `(plant_id, material_id)`; se reactiva la misma
 fila, no se duplica ni borra histórico.
 
 No se almacenan existencias ni movimientos en estas dos entidades. La baja local
 no afecta otras Plantas, existencias ni relaciones históricas. Una baja global
-conserva relaciones y requiere una decisión adicional sobre su efecto operativo.
-Unidades, grupos, auditoría por usuario, condición adicional de saldo y validación
-del archivo oficial se documentan en `diseno-catalogo-materiales-mv059.md`.
+conserva relaciones y bloquea operaciones ordinarias futuras sin modificar las
+relaciones locales. La confirmación operativa de `Pieza` para todos los materiales,
+la auditoría por usuario, la condición adicional de saldo y la validación del
+archivo oficial se documentan en `diseno-catalogo-materiales-mv059.md`.
 
 ## MV-006 → MV-008: acuerdos posteriores confirmados
 1. `clients.short_name` y `plants.short_name` son opcionales (nullable), confirmados por el responsable el 2026-10-26; ver [decisiones técnicas](decisiones-tecnicas.md).

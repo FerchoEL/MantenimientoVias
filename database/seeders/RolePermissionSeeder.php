@@ -45,6 +45,9 @@ class RolePermissionSeeder extends Seeder
             'maintenance.material.view',
             'maintenance.material.create',
             'maintenance.material.update',
+            'maintenance.material-group.view',
+            'maintenance.material-group.create',
+            'maintenance.material-group.update',
             'maintenance.plant-material.manage',
             'maintenance.report.view',
             'maintenance.report.submit',
@@ -73,7 +76,12 @@ class RolePermissionSeeder extends Seeder
 
         $admin->syncPermissions($permissions);
 
-        $jefe->syncPermissions($permissions);
+        $jefe->syncPermissions(array_values(array_diff($permissions, [
+            'maintenance.material.create',
+            'maintenance.material.update',
+            'maintenance.material-group.create',
+            'maintenance.material-group.update',
+        ])));
 
         $supervisor->syncPermissions([
             'maintenance.program.view',

@@ -1,7 +1,8 @@
 # MV-059 — Diseño del catálogo global de materiales
 
-Fecha: 2026-12-07. Alcance: análisis y diseño; no se crean tablas, modelos,
-formularios, importadores, existencias ni movimientos.
+Fecha: 2026-12-07. MV-059 documentó el diseño; MV-060 implementó exclusivamente
+el maestro `materials`, su Policy y Resource administrativo. Siguen fuera del
+alcance las relaciones por Planta, importadores, existencias y movimientos.
 
 ## Decisiones aprobadas
 
@@ -33,8 +34,7 @@ otra. Las acciones de una Planta no cambian ninguna otra Planta.
 erDiagram
     PLANTS ||--o{ PLANT_MATERIALS : habilita
     MATERIALS ||--o{ PLANT_MATERIALS : se_selecciona_en
-    MATERIAL_GROUPS ||--o{ MATERIALS : clasifica
-    MAINTENANCE_UNITS ||--o{ MATERIALS : mide_opcionalmente
+    MAINTENANCE_UNITS ||--o{ MATERIALS : mide
     PLANT_MATERIALS ||--o{ INVENTORY_MOVEMENTS : futuro
 
     MATERIALS {
@@ -43,7 +43,7 @@ erDiagram
         varchar name
         bigint material_group_id FK
         char type
-        bigint maintenance_unit_id FK
+        bigint unit_id FK
         boolean is_active
     }
     PLANT_MATERIALS {
@@ -57,16 +57,16 @@ erDiagram
 `inventory_movements` sólo representa una dependencia futura: no forma parte de
 MV-059 ni se deriva ninguna existencia al habilitar un material.
 
-### Material maestro futuro: `materials`
+### Material maestro `materials` implementado en MV-060
 
 | Campo propuesto | Regla de diseño |
 | --- | --- |
 | `id` | PK técnica `BIGINT UNSIGNED`; no usar el código KP como PK. |
-| `code` | Texto oficial, espacios exteriores recortados, ceros significativos preservados, obligatorio y único globalmente. Longitud por confirmar contra el archivo oficial. |
+| `code` | Texto oficial obligatorio de máximo 30 caracteres, espacios exteriores recortados, normalizado a mayúsculas, ceros significativos preservados y único globalmente. |
 | `name` | Descripción oficial obligatoria; admite repetición. |
-| `material_group_id` | Grupo maestro obligatorio; FK restrictiva propuesta a `material_groups`. |
+| `material_group_id` | FK restrictiva obligatoria a `material_groups`; una alta o reasignación exige grupo activo. |
 | `type` | `CHAR(1)` o enum restringido a `N`/`R`; es atributo de identidad, no saldo ni conversión. |
-| `maintenance_unit_id` | FK restrictiva propuesta a `maintenance_units`; inicialmente nullable mientras no exista unidad oficial confirmada. |
+| `unit_id` | FK restrictiva obligatoria a `maintenance_units`; una nueva asignación exige unidad activa. |
 | `is_active` | Estado administrativo global, booleano, por defecto activo. |
 | Timestamps | `created_at` y `updated_at`, conforme a los catálogos actuales. |
 
@@ -76,14 +76,16 @@ relaciones o movimientos futuros. La descripción puede cambiar administrativame
 en el catálogo maestro, pero los futuros movimientos deberán guardar los datos
 históricos que se aprueben para su reporte.
 
-### Grupos: alternativa recomendada
+### Grupos administrables de MV-060
 
-Se recomienda `material_groups` como catálogo maestro controlado, con nombre
-único y estado activo, en vez de texto libre o un enum de aplicación. Mantiene los
-grupos oficiales sin copiar cadenas entre materiales y permite administrar un
-grupo futuro sin desplegar código. Su implementación es posterior y deberá
-confirmar los nombres y el tratamiento de grupos inactivos; MV-059 no crea la
-tabla ni inventa grupos adicionales.
+Antes de ejecutar migraciones operativas, la decisión se corrigió: `material_groups`
+es un catálogo global con `id`, `name` único, `is_active` y timestamps. El Resource
+global de `/admin` permite al Administrador crear, editar y activar/desactivar;
+Jefe de supervisores sólo consulta y Supervisor no accede. La instalación inicial
+idempotente contiene Durmientes, Riel, Accesorios, Elementos de Herraje y Otros,
+sin sobrescribir modificaciones ni borrar grupos adicionales. No hay borrado en
+interfaz. El bloqueo Eloquent no cubre Query Builder o SQL directo; la FK
+restrictiva protege grupos referenciados y no se agregan triggers.
 
 ### Unidades de inventario
 
@@ -93,11 +95,11 @@ referencia de unidad de inventario; no se justifica crear una segunda tabla de
 unidades sólo para materiales.
 
 La fuente de materiales no fue proporcionada en el repositorio y no trae una
-unidad por código. Por ello, la asignación `materials.maintenance_unit_id` queda
-pendiente de validación funcional: se propone permitir el alta maestra sin unidad
-para conservar el catálogo oficial, pero bloquear su habilitación o uso operativo
-ordinario hasta asignar una unidad activa. Esta propuesta requiere aprobación
-antes de MV-060/MV-062; no se infieren piezas, metros, kilogramos ni conversiones.
+unidad por código. MV-060 aprueba y exige una unidad desde el alta: el formulario
+preselecciona `Pieza (pza)` si ambas claves coinciden en una unidad activa y
+permite elegir otra unidad activa. No se infieren unidades desde la descripción,
+no se crean unidades duplicadas y no hay conversiones. La aplicación general de
+Pieza, especialmente para balasto, continúa pendiente de confirmación operativa.
 
 ### Catálogo de Planta futuro: `plant_materials`
 
@@ -128,12 +130,11 @@ deberá aprobarse explícitamente antes de añadir campos.
 local no modifica el maestro ni otras Plantas. Una baja global preserva todas las
 relaciones y el histórico.
 
-El efecto exacto de una baja global sobre una relación local previamente habilitada
-no está aprobado. Propuesta conservadora para aprobación: impedir nuevas
-incorporaciones, reactivaciones y operaciones ordinarias de ese código sin cambiar
-automáticamente `plant_materials.is_enabled`; las regularizaciones y correcciones
-históricas se decidirán en MV-063 a MV-070. Ninguna interfaz debe implementar esta
-propuesta hasta su aprobación.
+Una baja global bloquea nuevas operaciones ordinarias futuras sin cambiar
+automáticamente `plant_materials.is_enabled`, existencias, movimientos o el
+histórico. La reactivación global tampoco reactiva una relación local deshabilitada.
+Las reglas de regularización y corrección histórica se decidirán en MV-063 a
+MV-070.
 
 ## Integridad futura de inventario
 
@@ -149,12 +150,12 @@ mutable ni permitir una conversión automática de un código a otro. MV-063 deb
 definir si existe una dimensión de condición adicional y, de existir, su conjunto
 de valores y relación con el saldo, sin alterar esta identidad de material.
 
-## Autorización propuesta para implementación posterior
+## Autorización implementada para el maestro global
 
 | Operación futura | Permiso existente | Propuesta de perfiles |
 | --- | --- | --- |
 | Consultar material maestro | `maintenance.material.view` | Administrador, Jefe y Supervisor dentro de su consulta autorizada. |
-| Alta, edición y baja global | `maintenance.material.create` / `maintenance.material.update` | Administrador y Jefe de supervisores; Supervisor denegado. |
+| Alta, edición, activación y desactivación global | `maintenance.material.create` / `maintenance.material.update` | Sólo Administrador; Jefe conserva consulta y Supervisor denegado. |
 | Agregar, habilitar, deshabilitar o reactivar material de Planta | `maintenance.plant-material.manage` | Administrador y Jefe de supervisores; Supervisor denegado. |
 | Movimientos futuros | `maintenance.inventory.move` / `maintenance.inventory.adjust` | Fuera de MV-059; aplicar las Policies y alcance por Planta que se aprueben. |
 
@@ -204,8 +205,8 @@ distintas no.
 
 ## Dependencias y límites
 
-- MV-060 implementará la administración restringida del material maestro, una vez
-  resueltas unidades y validación del lote fuente.
+- MV-060 implementó la administración restringida del material maestro, sin
+  importar el lote fuente.
 - MV-061 modelará `plant_materials`; MV-062 construirá su habilitación local.
 - MV-063 a MV-070 diseñarán e implementarán movimientos, saldos, concurrencia,
   no negativos, ajustes y recobro sin reinterpretar N/R.

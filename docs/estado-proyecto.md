@@ -2471,3 +2471,38 @@ por material, el efecto de la baja global y una posible condición adicional de
 saldo permanecen pendientes de aprobación. No se modificó código funcional, BD,
 roles, permisos, GCS ni datos operativos; no se ejecutaron migraciones, seeders,
 importaciones, commit ni push.
+
+### MV-060 — alta restringida de materiales globales — 2026-12-07
+
+**Estado: ajuste de integridad implementado; validación dirigida pendiente al
+cierre de esta tarea; migraciones e inicialización operativa pendientes de
+autorización.** `materials` es catálogo maestro global, sin Planta, saldos,
+movimientos ni `plant_materials`. Tiene PK técnica, código KP único y normalizado,
+descripción repetible, tipo `N/R`, `unit_id` obligatorio y restrictivo a
+`maintenance_units`, e indicador global `is_active`. El grupo ya no es `ENUM`:
+`material_groups` aporta `name` único, `is_active` y timestamps, y
+`materials.material_group_id` es una FK restrictiva obligatoria. N/R son
+materiales independientes; el código no cambia después del alta y no existe
+borrado desde los Resources.
+
+Los Resources `MaterialResource` y `MaterialGroupResource` se descubren sólo en
+`/admin`, usan Policies y acciones de activar/desactivar sin eliminar historial.
+Administrador administra; Jefe de supervisores consulta; Supervisor no puede
+abrir el panel administrativo ni crear, editar o desactivar. Se añadieron sólo los
+permisos idempotentes `maintenance.material-group.*`; el seeder preserva los
+roles no relacionados. Un grupo inactivo no puede seleccionarse para alta o
+reasignación, pero un material histórico puede conservarlo al editar otro campo.
+La carga inicial de cinco grupos está preparada en `MaterialGroupSeeder` y no se
+ha ejecutado en MariaDB.
+La unidad `Pieza (pza)` se resuelve desde una unidad activa por nombre y símbolo,
+sin ID supuesto ni inserción de unidades; si falta, la unidad sigue siendo
+obligatoria y el guardado se rechaza. No se aplican conversiones. La confirmación
+operativa de Pieza para todos los materiales, el archivo fuente y KP077/KP257
+siguen pendientes.
+
+Las pruebas dirigidas `MaterialCatalogTest`, `MaterialGroupCatalogTest`,
+`MaintenanceActivityCatalogTest` y `MaintenanceActivityCatalogInterfaceTest`
+aprobaron **33 pruebas / 326 aserciones** con SQLite aislado y claves foráneas
+activas. Pint y `git diff --check` aprobaron. No se ejecutó la suite completa,
+migraciones ni seeders sobre MariaDB operativa; no se importaron materiales ni se
+ejecutó commit o push. MV-061/MV-062 permanecen pendientes.

@@ -718,6 +718,52 @@ revisión humana previa a una importación. MV-059 no implementa tablas, modelos
 permisos, importación ni inventario; el detalle está en
 `diseno-catalogo-materiales-mv059.md`.
 
+## MV-060 — alta restringida de materiales globales — 2026-12-07
+
+Responsable funcional: K&P Group, solicitud MV-060. Se implementa únicamente el
+maestro global `materials`: PK técnica; `code` KP único global, obligatorio,
+normalizado a mayúsculas sin espacios externos y no editable después del alta;
+`name` obligatorio no único; `material_group_id` obligatorio con FK restrictiva a
+`material_groups`; `type` obligatorio `N`/`R`; `unit_id` obligatorio y FK
+restrictiva a `maintenance_units`; e `is_active` global, activo por defecto. `N`
+y `R` conservan códigos e identidades independientes; no hay conversión,
+cantidades, existencias ni movimientos.
+
+Corrección aprobada antes de aplicar migraciones operativas: los grupos pasan de
+`ENUM` a catálogo global administrable `material_groups` con `name` único,
+`is_active` y timestamps. La instalación inicial autorizada es Durmientes, Riel,
+Accesorios, Elementos de Herraje y Otros, mediante `MaterialGroupSeeder`
+idempotente: no reemplaza IDs, nombres, estados ni grupos adicionales existentes.
+La inicialización operativa queda pendiente de ejecutar después de la migración
+autorizada. El nombre se recorta al guardar y el modelo rechaza equivalencias por
+mayúsculas/minúsculas; MariaDB configurada usa `utf8mb4_unicode_ci`, por lo que el
+índice único también es insensible al caso y a espacios finales. La unidad y el
+grupo se eligen sólo entre catálogos activos; un material histórico puede
+conservar un grupo inactivo al editar otro atributo, pero no reasignarlo ni usarlo
+en altas nuevas.
+
+El estado global inactivo preserva el registro, el código y cualquier referencia
+histórica; no altera futuras asociaciones por Planta, existencias o movimientos,
+ni reactiva asociaciones locales al volver a activarse. La administración del
+Resource Filament del panel `/admin` queda restringida a Administrador mediante
+Policies y permisos `maintenance.material.*` y `maintenance.material-group.*`;
+Jefe de supervisores conserva consulta y Supervisor no accede al panel
+administrativo ni puede administrar el catálogo. Las Policies protegen URL directa
+y Livewire. No hay acciones de borrado en los Resources: el evento Eloquent
+`deleting` rechaza sólo el borrado mediante instancias Eloquent, no Query Builder
+ni SQL directo. Las FKs restrictivas protegen grupos referenciados, pero no
+sustituyen un control de BD para borrar un grupo sin referencias; no se agregan
+triggers ni bloqueos globales fuera del modelo.
+
+La unidad se elige sólo entre unidades activas existentes. El formulario resuelve
+`Pieza (pza)` por nombre y símbolo, sin ID fijo; si no está disponible, no se
+puede guardar sin seleccionar una unidad activa. No se crean unidades ni
+materiales a partir de la fuente externa, ni se infieren unidades o conversiones.
+
+Pendientes: confirmar operativamente Pieza para materiales no discretos, recibir y
+depurar el catálogo oficial —incluidos KP077 y KP257—, definir la dimensión de
+condición de futuros saldos y desarrollar la relación `plant_materials` en MV-061.
+
 ## MV-034 — base del programa por Servicio — 2026-11-17
 
 Responsable funcional: usuario responsable del proyecto. Implementación y decisiones
