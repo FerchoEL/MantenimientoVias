@@ -2558,3 +2558,23 @@ reactivación sin duplicado, independencia entre Plantas, material inactivo,
 rechazo de lote sin escrituras parciales y revocación de permisos. Falta recorrer
 manualmente la interfaz de decenas/cientos de materiales antes de cerrar MV-062;
 no se ejecutaron migraciones, seeders operativos, commit ni push.
+
+### MV-INVENTARIO-01 — diseño de levantamiento, revisión y aprobación por Planta — 2026-12-09
+
+**Estado: diseño documental pendiente de aprobación; sin implementación.** Se
+documentó el flujo en
+`docs/diseno-levantamiento-inventario-mv-inventario-01.md`. El Supervisor podrá
+proponer un conteo físico desde un Servicio asignado y Periodo operativo usando
+el catálogo global activo, sin alterar `plant_materials`, existencias ni
+movimientos. El Jefe revisará, devolverá o aprobará; la habilitación local de
+materiales se contempla sólo como efecto de una aprobación autorizada, sin
+conceder permisos administrativos al Supervisor.
+
+La recomendación es un modelo combinado: el primer conteo aprobado aporta la
+evidencia de inventario inicial y los posteriores son conciliaciones por Periodo;
+ninguno sobrescribe saldos ni crea movimientos de forma implícita. Quedan para
+aprobación la precisión/fracciones de cantidad, el efecto de una habilitación
+local desactivada, permisos específicos de captura/revisión, concurrencia de
+Servicios simultáneos, correcciones retrospectivas y el tratamiento de
+diferencias. No se modificaron código funcional, modelos, migraciones, permisos,
+datos, `plant_materials`, Gantt, seeders, commit ni push.
