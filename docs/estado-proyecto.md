@@ -2534,5 +2534,27 @@ MariaDB.
 FKs activas: independencia Planta/N-R, único compuesto, reactivación sin
 duplicado, disponibilidad explícita, material inactivo, integridad, autorización
 y rechazos de referencias inválidas. La migración queda pendiente de revisión y
-ejecución autorizada; MV-062 conserva como pendiente exclusivo la interfaz para
-administrar el catálogo habilitado por Planta.
+ejecución autorizada; MV-062 incorpora la interfaz administrativa siguiente.
+
+### MV-062 — interfaz de materiales habilitados por Planta — 2026-12-08
+
+**Estado: rediseño de interfaz implementado y validado en SQLite aislado; queda
+pendiente validación manual.** La acción «Materiales habilitados» abre
+`/admin/plants/{record}/materials`, una página dedicada que consulta el catálogo
+global de forma paginada. Incluye búsqueda por código/descripción, filtros de
+grupo, tipo N/R y estados, dos vistas (Catálogo general y Habilitados en Planta),
+estado global/local y controles masivos delimitados a la página actual.
+
+Los cambios de habilitación se mantienen como diferencias de IDs entre páginas,
+filtros, búsquedas y vistas hasta Guardar o Descartar; el guardado muestra resumen
+y confirmación, reautoriza, valida Planta/Cliente/material y aplica sólo esas
+diferencias en transacción. Reactivar conserva la asociación; deshabilitar no la
+elimina; un material globalmente inactivo se identifica pero no puede habilitarse.
+No se agregaron inventarios, existencias, movimientos ni cambios al catálogo global.
+
+La prueba dirigida `PlantMaterialInterfaceTest` cubre ruta autorizada, búsqueda y
+filtro por enum, selección entre páginas, lote de la página actual, descarte,
+reactivación sin duplicado, independencia entre Plantas, material inactivo,
+rechazo de lote sin escrituras parciales y revocación de permisos. Falta recorrer
+manualmente la interfaz de decenas/cientos de materiales antes de cerrar MV-062;
+no se ejecutaron migraciones, seeders operativos, commit ni push.

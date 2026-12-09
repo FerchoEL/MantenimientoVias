@@ -1,0 +1,4 @@
+@import '../../../../vendor/filament/filament/resources/css/theme.css';
+
+@source '../../../../app/Filament/Resources/**/*';
+@source '../../../../resources/views/filament/resources/**/*';

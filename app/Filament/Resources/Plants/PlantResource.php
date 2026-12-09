@@ -2,6 +2,8 @@
 
 namespace App\Filament\Resources\Plants;
 
+use App\Filament\Resources\Plants\Pages\EditPlant;
+use App\Filament\Resources\Plants\Pages\ManagePlantMaterials;
 use App\Filament\Resources\Plants\Pages\ManagePlants;
 use App\Models\Plant;
 use BackedEnum;
@@ -101,6 +103,11 @@ class PlantResource extends Resource
             ->filters([SelectFilter::make('client')->label('Cliente')->relationship('client', 'name')->searchable()->preload()])
             ->recordActions([
                 EditAction::make(),
+                Action::make('manageMaterials')
+                    ->label('Materiales habilitados')
+                    ->icon(Heroicon::OutlinedWrenchScrewdriver)
+                    ->url(fn (Plant $record): string => static::getUrl('materials', ['record' => $record]))
+                    ->authorize(fn (Plant $record): bool => auth()->user()?->can('manageMaterials', $record) ?? false),
                 Action::make('toggleActive')
                     ->label(fn (Plant $record): string => $record->active ? 'Desactivar' : 'Activar')
                     ->icon(fn (Plant $record): Heroicon => $record->active ? Heroicon::OutlinedXCircle : Heroicon::OutlinedCheckCircle)
@@ -115,6 +122,8 @@ class PlantResource extends Resource
     {
         return [
             'index' => ManagePlants::route('/'),
+            'materials' => ManagePlantMaterials::route('/{record}/materials'),
+            'edit' => EditPlant::route('/{record}/edit'),
         ];
     }
 }

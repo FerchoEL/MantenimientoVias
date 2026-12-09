@@ -793,6 +793,29 @@ actual de actualización de Planta: Administrador y Jefe de supervisores pueden
 operar; Supervisor queda denegado. MV-061 modela y prueba la relación; la
 administración visual queda expresamente diferida a MV-062.
 
+## MV-062 — interfaz de materiales habilitados por Planta — 2026-12-08
+
+La administración se resuelve en la página dedicada de Planta
+`/admin/plants/{record}/materials`; no se crea un catálogo, panel ni permiso nuevo.
+Administrador y Jefe de supervisores requieren `manageMaterials` sobre la Planta;
+Supervisor queda denegado. La página deriva la Planta de la ruta, reautoriza cada
+solicitud y sólo permite confirmar cambios cuando Planta y Cliente siguen activos.
+
+El Catálogo general consulta `materials` paginadamente y muestra código,
+descripción, grupo, tipo N/R, unidad, estado global y estado local; admite búsqueda
+por código/descripción y filtros de grupo, tipo y estados. La segunda vista muestra
+los habilitados de la Planta. Las selecciones se guardan como diferencias de IDs en
+Livewire, por lo que sobreviven páginas, filtros, búsquedas y cambio de vista sin
+cargar el catálogo completo. Los controles masivos se limitan explícitamente a la
+página actual; no hay selección implícita de todos los resultados.
+
+Guardar valida de nuevo IDs, permiso, Planta, Cliente y estado global antes de una
+transacción. Sólo habilita/reactiva o deshabilita las diferencias explícitas:
+reutiliza `PlantMaterial::enable()`/`disable()`, conserva la fila e identidad,
+nunca elimina ni usa `sync()`. Los materiales globalmente inactivos se muestran
+pero no se pueden habilitar. No se crean saldos, movimientos, recobros operativos
+ni cambios sobre el catálogo maestro.
+
 ## MV-034 — base del programa por Servicio — 2026-11-17
 
 Responsable funcional: usuario responsable del proyecto. Implementación y decisiones
