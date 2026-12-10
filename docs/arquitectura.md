@@ -16,7 +16,17 @@ Laravel 13 + Filament + Spatie Permission + MariaDB, conforme a la especificaci�
 Administrador: acceso técnico. Jefe supervisores/Esteban: operación transversal, alta de materiales, revisión y aprobación. Supervisor: servicios con asignación vigente (pueden coexistir varias), movimientos sobre materiales permitidos; NO alta de materiales. Aplicar control por Policy/Scope y endpoints directos, no solo visibilidad de menús.
 
 ## Integridad
-Saldo por `plant_materials` y movimientos auditados. Transacciones y bloqueo sobre saldo en movimientos concurrentes. Inventario por periodo congelado. Reporte aprobado persistente y sin regeneración silenciosa.
+`plant_materials` sólo habilita catálogo local. La aclaración RN-INV-001 aprobada
+define saldo documental/operativo por Servicio y Material; N/R permanecen
+separados, la Planta se deriva del Servicio y no hay transferencia entre
+Servicios. Los movimientos se relacionan con su Periodo y el final aprobado de
+un Periodo sólo continúa al siguiente consecutivo del mismo Servicio (RN-INV-002).
+FIX-AUD-INVENTARIO-01 propone un snapshot único por Periodo que consuma el Reporte
+1:1, pero la estructura exacta y la reutilización del estado de Periodo para
+aprobar el Reporte requieren confirmación. El histórico operativo es completo;
+la selección editorial del PDF no altera actividad, avances, evidencias,
+cantidades o movimientos. La selección del Reporte debe limitar avances al
+Periodo exacto, porque una actividad lógica puede abarcar varios Periodos.
 
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.

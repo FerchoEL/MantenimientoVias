@@ -36,7 +36,6 @@ erDiagram
     PLANTS ||--o{ PLANT_MATERIALS : habilita
     MATERIALS ||--o{ PLANT_MATERIALS : se_selecciona_en
     MAINTENANCE_UNITS ||--o{ MATERIALS : mide
-    PLANT_MATERIALS ||--o{ INVENTORY_MOVEMENTS : futuro
 
     MATERIALS {
         bigint id PK
@@ -56,7 +55,10 @@ erDiagram
 ```
 
 `inventory_movements` sólo representa una dependencia futura: no forma parte de
-MV-059 ni se deriva ninguna existencia al habilitar un material.
+MV-059 ni se deriva ninguna existencia al habilitar un material. AUD-INVENTARIO-01
+sustituye la conexión conceptual implícita previa: los movimientos/saldos futuros
+pertenecen al Servicio y Material; `plant_materials` permanece como habilitación
+local de la Planta.
 
 ### Material maestro `materials` implementado en MV-060
 
@@ -142,10 +144,13 @@ MV-070.
 
 ## Integridad futura de inventario
 
-El inventario será independiente por Planta. El mismo `material_id` en Planta A y
-Planta B identifica el mismo catálogo maestro, pero no comparte saldos ni
-movimientos. La futura existencia deberá estar acotada al `plant_material_id` o a
-la combinación Planta–Material equivalente validada bajo transacción.
+RN-INV-001 sustituye la propuesta anterior de inventario independiente por
+Planta: el mismo `material_id` identifica el catálogo maestro y el saldo futuro
+se acota a Servicio–Material, con Planta derivada desde el Servicio. No hay
+transferencia automática entre Servicios, incluso dentro de una misma Planta;
+`plant_material_id` no será dueño de existencia. La regla de operaciones físicas
+en Servicios simultáneos queda pendiente y se documenta en
+`auditoria-modelo-inventarios-por-servicio.md`.
 
 Existe una tensión que queda pendiente: RN-013 menciona saldo por
 Planta/Material/Condición, mientras que la decisión aprobada establece que `N` y
@@ -206,7 +211,7 @@ distintas no.
 | Material sin unidad oficial | Alta maestra posible según propuesta; habilitación/uso pendiente de aprobación. | Pendiente de aprobación. |
 | KP077 o KP257 duplicado | Lote detenido para revisión, sin autocorrección. | Aprobado. |
 | Operación de una Planta sobre otra | Debe ser denegada por Policy/scope futuros. | Aprobado como requisito; implementación posterior. |
-| Saldos de Planta A y B | Independientes; se implementan en MV-063+. | Aprobado como requisito; implementación posterior. |
+| Saldos de Servicios distintos | Independientes; se implementan en MV-063+. | Aprobado como requisito; implementación posterior. |
 
 ## Dependencias y límites
 

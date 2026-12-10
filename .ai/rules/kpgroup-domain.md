@@ -47,14 +47,23 @@ No autoriza implementar módulos. Consultar [PLANS.md](../../PLANS.md) para alca
 
 ## Inventario e histórico
 
-- Saldo por Planta + Material + Condición; Nuevo y Recobro separados.
+- Para este MVP, el inventario documental y saldo operativo pertenecen a
+  Servicio + Material; Nuevo (N) y Recobro (R) son materiales independientes.
+  La Planta se deriva del Servicio. `plant_materials` sólo habilita catálogo
+  local: no contiene ni representa saldo. Esta aclaración RN-INV-001 sustituye
+  únicamente el alcance de propietario de RN-013 para el flujo del MVP; conserva
+  la separación N/R y las reglas de sustitución.
+- El saldo inicial no se copia entre Servicios, aunque compartan Planta.
+  Dentro de un Servicio, el final aprobado de un Periodo es el inicial del
+  siguiente Periodo consecutivo (RN-INV-002); no reescribir cortes aprobados.
 - Salida de nuevo y entrada opcional de recobro son independientes; solo recuperar
   material reutilizable. Instalación de faltante no genera recobro.
 - Esteban/Admin crean y habilitan materiales; Supervisor mueve existentes autorizados.
 - Transacciones y bloqueo de saldo ante concurrencia; no negativos por defecto.
   Movimientos trazables y ajustes auditados; no ocultar correcciones.
-- Cierre de periodo pasa a apertura siguiente según las reglas del mismo servicio/planta.
-  Mantener corte congelado y catálogos históricos desactivados, sin borrado físico.
+- El snapshot único de inventario por Periodo y su consumo por el Reporte 1:1
+  son propuesta técnica pendiente de aprobación; no duplicar snapshots ni usar
+  una relación de Planta como saldo.
 
 ## Evidencias, hallazgos y reportes
 
@@ -64,7 +73,15 @@ No autoriza implementar módulos. Consultar [PLANS.md](../../PLANS.md) para alca
   WebP aproximadamente al 80 % y miniaturas. No inventar límites exactos pendientes.
 - Preservar fecha original del hallazgo y registrar resolución aparte.
 - Histórico operativo completo y PDF editorial son distintos. Esteban selecciona
-  y aprueba; excluir del PDF no borra histórico.
+  qué actividad ejecutada y hallazgo incluir; excluir, deseleccionar o reordenar
+  para el PDF no borra ni modifica captura, avances, estado, evidencia, cantidades,
+  inventario ni saldos. El inventario del Periodo incluye todos sus movimientos,
+  independientemente de la selección editorial.
+- Los avances están asociados a Periodo y una actividad lógica puede atravesar
+  varios Periodos. Una selección del Reporte debe identificar explícitamente los
+  avances del Periodo exacto; nunca incluir toda la historia de la actividad por
+  seleccionar su identidad. El diseño relacional y el flujo de aprobación siguen
+  pendientes de confirmación; ver decisiones técnicas.
 - Folio único por corte, estable durante correcciones. PDF aprobado persistente,
   descargable e inmutable frente a movimientos posteriores.
 

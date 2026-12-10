@@ -16,10 +16,12 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_activity_categories/types` | categoría, concepto, subopción, unidad, location_type, inventory_behavior | conceptos jerarquizados |
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
-| `materials`, `plant_materials`, `inventory_movements` | catálogo maestro global; habilitación por Planta; saldos y movimientos futuros | `materials.code` único; `materials.unit_id` obligatorio y restrictivo; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; dimensión de condición pendiente de precisar para saldos futuros |
-| `maintenance_period_inventories` | opening, entries, exits, adjustments, closing | resumen congelado |
+| `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
+| Propuestas AUD-INVENTARIO-01: `inventory_liftings`, `service_material_balances`, `inventory_movements` | levantamiento inicial por Servicio; saldo Servicio/Material; movimientos por Periodo | ninguna existe todavía; no duplicar Planta ni Servicio derivable del Periodo |
+| Propuestas FIX-AUD-INVENTARIO-01: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | initial, entries, exits, adjustments, final por Periodo | snapshot canónico único; el Reporte futuro 1:1 lo consume, no replica sus líneas |
+| Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
+| Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
 | `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
-| `maintenance_reports` + pivotes/revisiones | periodo único, folio único, selección, auditoría, pdf | PDF oficial después aprobación |
 
 ## MV-059 / MV-060 — catálogo global de materiales
 
@@ -49,6 +51,43 @@ conserva relaciones y bloquea operaciones ordinarias futuras sin modificar las
 relaciones locales. La confirmación operativa de `Pieza` para todos los materiales,
 la auditoría por usuario, la condición adicional de saldo y la validación del
 archivo oficial se documentan en `diseno-catalogo-materiales-mv059.md`.
+
+## AUD-INVENTARIO-01 — inventario por Servicio (diseño, sin esquema)
+
+La decisión funcional del 2026-12-09 sustituye la propuesta previa de saldo único
+por Planta para este flujo: cada Servicio tendrá su inventario inicial, saldo
+operativo y movimientos independientes. La Planta se deriva desde el Servicio y
+`plant_materials` continúa siendo sólo habilitación local. La continuidad aprobada
+es `final del Periodo N → inicial del Periodo N+1` entre Periodos consecutivos
+del mismo Servicio; la propuesta FIX-AUD-INVENTARIO-01 conserva un único snapshot
+por Periodo que consume el Reporte. No hay transferencia entre contratos o Plantas.
+La especificación, diccionario, índices y decisiones pendientes están en
+[auditoria-modelo-inventarios-por-servicio.md](auditoria-modelo-inventarios-por-servicio.md).
+
+### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
+
+`MaintenanceActivity` representa la identidad lógica por Servicio y no tiene
+`maintenance_period_id`; `MaintenanceActivityProgress` sí referencia el Periodo.
+Una actividad puede acumular avances en distintos Periodos. Por ello, como
+propuesta mínima, la selección editorial del Reporte debe persistir renglones de
+avance explícitos del Periodo del Reporte (con orden y snapshots suficientes para
+reproducir el documento aprobado), agrupables por actividad al presentar. No se
+debe seleccionar la actividad y expandir automáticamente todo su historial.
+La tabla y los campos de esa selección no están aprobados ni implementados.
+Como nombres conceptuales, se sugieren `maintenance_report_activity_progresses`
+(reporte, avance del periodo, orden, `selected_by`, `selected_at` y snapshots
+reproducibles) y `maintenance_report_findings` (reporte, hallazgo, orden y
+actor/fecha de selección). Son opciones de diseño, no aprobación de tablas o
+columnas; una tabla de eventos de Periodo registra las transiciones de envío,
+devolución y aprobación, no una copia de selección.
+
+La selección de actividades/hallazgos puede ser de cero a todos y permite orden
+editorial. Excluir o deseleccionar conserva el histórico operativo y no cambia
+actividades, avances, estados, evidencias, cantidades ni inventario. El resumen
+de inventario se forma con todos los movimientos válidos del Periodo, incluidos
+los ligados a actividades omitidas del PDF. El vínculo uno-a-uno Reporte–Periodo
+proviene de RC-022; usar el estado del Periodo como única aprobación del Reporte
+sigue siendo propuesta pendiente, no una estructura confirmada.
 
 ## MV-006 → MV-008: acuerdos posteriores confirmados
 1. `clients.short_name` y `plants.short_name` son opcionales (nullable), confirmados por el responsable el 2026-10-26; ver [decisiones técnicas](decisiones-tecnicas.md).

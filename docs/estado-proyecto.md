@@ -2578,3 +2578,61 @@ local desactivada, permisos específicos de captura/revisión, concurrencia de
 Servicios simultáneos, correcciones retrospectivas y el tratamiento de
 diferencias. No se modificaron código funcional, modelos, migraciones, permisos,
 datos, `plant_materials`, Gantt, seeders, commit ni push.
+
+### AUD-INVENTARIO-01 — auditoría y definición de inventario por Servicio — 2026-12-09
+
+**Estado: diseño documental para aprobación; sin implementación.** La decisión
+funcional aprobada sustituye el supuesto anterior de saldo único por Planta:
+cada Servicio tendrá levantamiento inicial, saldo y movimientos independientes.
+La continuidad sólo existe entre reportes de Periodos consecutivos del mismo
+Servicio; el cierre de un contrato no se copia a otro de la misma Planta. La
+especificación consolidada, escenarios, diccionario propuesto, riesgos y Gantt se
+registran en `docs/auditoria-modelo-inventarios-por-servicio.md`.
+
+La auditoría comprobó que `plant_materials` sólo habilita materiales y que aún no
+existen tablas/modelos de inventario o reporte operativo. Los permisos y campos
+de Periodo sin consumidor actual se conservan como reservas documentadas, no se
+eliminan. No se modificaron código funcional, modelos, migraciones, permisos,
+datos, seeders, Gantt, commit ni push.
+
+### FIX-AUD-INVENTARIO-01 — resolución documental de cuatro riesgos — 2026-12-09
+
+**Estado: propuesta estructural para aprobación; MV-063 no iniciada.** Se
+recomienda resolver la dependencia MV-073/MV-080 con un único snapshot canónico
+por Periodo consumido por el Reporte; materializar el inventario inicial una sola
+vez mediante movimiento inicial idempotente; reutilizar el ciclo de aprobación
+del Periodo y su contrato de cierre; y versionar las líneas del levantamiento
+congelando cada revisión enviada. La propuesta y su matriz de campos, fuente de
+verdad, casos límite y dependencias Gantt están en
+`docs/auditoria-modelo-inventarios-por-servicio.md`.
+
+No se modificaron PHP, SQL, migraciones, datos, permisos ni Gantt; no se iniciaron
+MV-063, seeders ni operaciones de BD. Requieren autorización explícita la frontera
+final Periodo/Reporte, la conciliación si ya hubo movimientos antes del initial,
+el tratamiento de initial cero, actoría durable, el versionado/concurrencia del
+levantamiento y otros pendientes de precisión, permisos y simultaneidad.
+
+### CIERRE-INVENTARIO-01 — consolidación y verificación previa a MV-063 — 2026-12-09
+
+**Estado: reglas funcionales consolidadas; esquema y flujo de aprobación aún no
+aprobados; no se implementó código.** Se registró que Esteban puede seleccionar
+cero, algunas o todas las actividades y ordenarlas para el PDF; las excluidas
+permanecen intactas en la operación. La selección no cambia avances, estados,
+evidencias, cantidades, movimientos ni saldos. El inventario del Periodo incluye
+todos sus movimientos, aunque la actividad relacionada no sea seleccionada.
+
+La inspección de los modelos confirma que una actividad puede abarcar Periodos y
+que cada avance identifica su propio Periodo. Se propone seleccionar renglones de
+avance del Periodo exacto y congelar los datos necesarios al aprobar; la
+estructura y la decisión de reutilizar la aprobación de Periodo siguen pendientes.
+También se documentó que actor, fecha y acción de aprobación deben auditarse
+desde la primera versión que apruebe, no diferirse hasta MV-087.
+
+MV-063 está listo para diseño conceptual, pero no para migración: faltan precisión
+y unidad/redondeo, tipos y efectos/signos de movimientos, secuencia de la FK hacia
+líneas de levantamiento (064-A debe preceder a esa FK) y decisión sobre movimiento
+ordinario previo/initial cero. Custodia de Servicios simultáneos y habilitación
+local afectan después las operaciones MV-064…072; selección editorial y ciclo
+Reporte/Periodo afectan MV-080/081+. El Gantt conserva IDs/fechas: MV-063/064 del
+07/12 y MV-065 del 08/12 están vencidas y siguen `Por iniciar`; el desfase no se
+reestimó. No se modificaron migraciones, datos, permisos ni Gantt.

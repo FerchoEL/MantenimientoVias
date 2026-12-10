@@ -17,14 +17,31 @@ Fuentes: `fuentes/Reglas_Negocio_Mantenimiento_Vias_KPGroup.pdf` (RN-001 a RN-02
 - RN-009 salida nuevo reduce saldo nuevo; RN-010 recobro solo si reutilizable.
 - RN-011 sustitución: salida nuevo + entrada recobro opcional independiente.
 - RN-012 instalación de faltante: salida sin recobro.
-- RN-013 saldo por planta/material/condición; RN-014 cierre final a apertura siguiente periodo del mismo servicio/planta.
+- RN-013 fuente original: saldo por Planta/Material/condición. RN-INV-001,
+  aclaración aprobada el 2026-12-09, sustituye para el MVP el propietario del
+  saldo: Servicio/Material; conserva N y R separados, con Planta derivada del
+  Servicio. `plant_materials` es sólo habilitación local. No hay transferencia
+  automática entre Servicios. RN-014 / RN-INV-002: el final aprobado del Periodo
+  anterior pasa al inicial del siguiente consecutivo del mismo Servicio.
+  FIX-AUD-INVENTARIO-01 propone un snapshot único por Periodo consumido por el
+  Reporte 1:1, sin duplicar líneas; su estructura y la frontera de aprobación
+  Periodo/Reporte siguen pendientes de confirmación.
 - RN-015 trazabilidad de actor/fecha/material/condición/cantidad/actividad opcional.
 - RN-016 alta y habilitación solo Esteban/Admin; RN-017 supervisor mueve existentes autorizados.
 
 ## RN-018…RN-026 — hallazgos/reportes/histórico
 - RN-018 fecha de detección original; RN-019 fecha resolución separada.
-- RN-020 reporte interno contiene toda operación; RN-021 selección editorial de Esteban; RN-022 exclusiones no borran histórico.
-- RN-023 folio único por corte estable durante correcciones; RN-024 aprobación de Esteban oficializa PDF.
+- RN-020 reporte interno contiene toda operación; RN-021 Esteban selecciona
+  actividades y hallazgos relevantes para el PDF; RN-022 exclusiones no borran
+  histórico. Aclaración aprobada 2026-12-09: la selección puede ser de cero a
+  todas, permite ordenar y no altera captura, avances, estado, evidencia,
+  cantidades, inventario ni saldos. Si una actividad tiene avances en varios
+  Periodos, la selección del corte debe limitarse a los avances del Periodo del
+  Reporte, no a toda la actividad. Todo movimiento válido del Periodo entra al
+  inventario aunque la actividad relacionada se omita del PDF.
+- RN-023 folio único por corte estable durante correcciones; RN-024 el PDF final
+  es oficial tras aprobación de Esteban. La mecánica que vincula esa aprobación
+  con el estado de MaintenancePeriod es propuesta, no confirmada.
 - RN-025 sin stock negativo por defecto y ajustes autorizados; RN-026 catálogos históricos se desactivan sin borrar.
 
 ## RC — puntos de control a revisar en PDF

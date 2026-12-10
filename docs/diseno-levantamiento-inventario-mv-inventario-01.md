@@ -1,14 +1,32 @@
-# MV-INVENTARIO-01 — Diseño de levantamiento, revisión y aprobación de inventario por Planta
+# MV-INVENTARIO-01 — Diseño de levantamiento y aprobación (histórico sustituido)
 
-Fecha: 2026-12-09. Estado: diseño para revisión; no autorizado para implementación.
+Fecha original: 2026-12-09. Estado: sustituido documentalmente por
+[AUD-INVENTARIO-01](auditoria-modelo-inventarios-por-servicio.md) el 2026-12-09;
+no autorizado para implementación.
+
+> Registro histórico. La nueva decisión RN-INV-001 define el inventario inicial
+> y el saldo operativo por **Servicio**, no como saldo único de Planta. RN-INV-002
+> limita la continuidad al siguiente reporte del mismo Servicio. Este documento
+> conserva el análisis original de captura y revisión; la especificación vigente
+> está centralizada en `auditoria-modelo-inventarios-por-servicio.md`.
+> FIX-AUD-INVENTARIO-01 recomienda versionar las líneas por revisión: el envío
+> congela exactamente lo revisado, una devolución abre la siguiente versión y la
+> aprobación identifica su versión en el evento. Aún requiere aprobación; este
+> documento histórico no debe usarse como contrato de implementación.
 
 ## Resumen ejecutivo
 
 K&P Group necesita que un Supervisor registre un conteo físico durante un Servicio asignado, aun si el material no está habilitado previamente en la Planta. El conteo no debe alterar existencias, movimientos ni configuración local como borrador o envío. Un Jefe de supervisores lo revisará y aprobará; sólo entonces podría habilitarse el material para la Planta y conservarse la cantidad física para el flujo posterior de inventario.
 
-Se recomienda un modelo combinado: el primer conteo aprobado es evidencia del inventario inicial; los posteriores son conciliaciones físicas vinculadas a un Periodo. Ninguno sobrescribe un saldo ni genera un movimiento por sí solo. La conversión de diferencias a entrada inicial, ajuste o cierre pertenece a MV-063--MV-074, con su propia trazabilidad.
+El primer conteo aprobado es evidencia del inventario inicial del Servicio. Los
+conteos posteriores y la forma de conciliarlos se definirán por Periodo sin
+sobrescribir un saldo ni generar un movimiento durante borrador/revisión. La
+conversión a entrada inicial, ajuste o cierre pertenece a MV-063--MV-074.
 
-Esto preserva RN-003, RN-013, RN-014 y RN-015: los movimientos futuros se vinculan a un Periodo, el saldo será por Planta/Material/condición, los cortes quedarán congelados y las correcciones serán auditables.
+RN-003 y RN-015 conservan movimientos por Periodo y trazabilidad. RN-INV-001
+sustituye para este flujo la lectura previa de saldo único por Planta: el saldo
+futuro será por Servicio/Material; RN-INV-002 congela y encadena sólo cortes del
+mismo Servicio.
 
 ## Situación actual comprobada
 
@@ -24,7 +42,9 @@ La aplicación ya utiliza transacciones y bloqueos para operaciones de dominio. 
 
 ## Alcance confirmado
 
-- El levantamiento ocurre dentro de un Servicio autorizado, para su Planta y un Periodo operativo.
+- El levantamiento inicial ocurre dentro de un Servicio autorizado y su Planta;
+  el Periodo será obligatorio para el movimiento inicial posterior, no para el
+  borrador físico del Servicio.
 - Supervisor: crea, guarda, envía y corrige sus borradores; no administra el catálogo maestro ni las habilitaciones de Planta.
 - Jefe: revisa, aprueba o devuelve a corrección. No aprueba su propio levantamiento si también pudiera capturar en un futuro.
 - Materiales: catálogo global activo, búsqueda por código/nombre y contexto de grupo, N/R y unidad.
@@ -36,7 +56,7 @@ Quedan fuera de esta MV: migraciones, modelos, recursos Filament, permisos, movi
 
 ~~~text
 Supervisor asignado
-  Servicio autorizado + Periodo abierto
+  Servicio autorizado
   → borrador → envío
 
 Jefe autorizado
@@ -78,7 +98,6 @@ Los permisos actuales maintenance.inventory.view, .move y .adjust no distinguen 
 ~~~mermaid
 erDiagram
     MAINTENANCE_SERVICES ||--o{ INVENTORY_COUNTS : contextualiza
-    MAINTENANCE_PERIODS ||--o{ INVENTORY_COUNTS : corta
     USERS ||--o{ INVENTORY_COUNTS : crea
     INVENTORY_COUNTS ||--o{ INVENTORY_COUNT_LINES : contiene
     MATERIALS ||--o{ INVENTORY_COUNT_LINES : identifica
@@ -90,7 +109,7 @@ Estos nombres son propuestas, no tablas autorizadas. La Planta se deriva del Ser
 
 | Entidad propuesta | Datos y restricciones conceptuales |
 | --- | --- |
-| inventory_counts | Servicio, Periodo, creador, estado, revisión, counted_at, envío/aprobación y observación general. counted_at (hecho físico) es distinto de created_at (registro). |
+| inventory_counts | Servicio, creador, estado, revisión, counted_at, envío/aprobación y observación general. counted_at (hecho físico) es distinto de created_at (registro). |
 | inventory_count_lines | Encabezado, material, cantidad física no negativa, observación y único por encabezado/material. Conserva instantánea de código, descripción, grupo, tipo y unidad al enviar/aprobar. |
 | inventory_count_events | Encabezado, revisión, acción, actor, fecha, comentario y estados anterior/posterior; sólo inserción. |
 
@@ -101,7 +120,7 @@ La FK a Material preserva integridad; la instantánea preserva el reporte histó
 | Regla | Estado |
 | --- | --- |
 | Material activo, sin duplicado en la revisión. | Propuesta consistente con MV-060. |
-| Planta/Cliente activos, Servicio activo, Periodo abierto, perteneciente al Servicio y que contiene counted_at. | Propuesta necesaria para nueva operación. |
+| Planta/Cliente activos, Servicio activo y counted_at dentro de vigencia. El Periodo se valida al crear el movimiento inicial. | Propuesta necesaria para nueva operación. |
 | Supervisor asignado; actor y Servicio resueltos en servidor. | Propuesta; no confiar en IDs Livewire. |
 | Cero válido; negativo rechazado. | Confirmado por la solicitud. |
 | Decimal sólo si la unidad lo admite. | Pendiente: unidades no modelan fracción ni precisión. |
@@ -115,7 +134,7 @@ No se debe elegir precisión decimal sin confirmar unidades fraccionables, núme
 
 El selector debe consultar materials activos y buscar en la base por código/nombre. No se limitará a PlantMaterial::availableFor($plant), porque eso impediría levantar material encontrado pero no habilitado. El estado local se muestra sólo informativamente.
 
-Al aprobar, una transacción bloquea y revalida Servicio, Periodo, Planta, Materiales y relaciones locales afectadas:
+Al aprobar, una transacción bloquea y revalida Servicio, Planta, Materiales y relaciones locales afectadas:
 
 1. Si no existe la relación local, el Jefe puede habilitarla.
 2. Si ya está habilitada, no se modifica.
@@ -124,27 +143,26 @@ Al aprobar, una transacción bloquea y revalida Servicio, Periodo, Planta, Mater
 
 El punto 3 es una propuesta pendiente; protege una baja administrativa previa.
 
-## Inventario inicial, periódicos y movimientos
+## Inventario inicial, periódicos y movimientos — sustituido
 
 | Alternativa | Ventaja | Riesgo |
 | --- | --- | --- |
-| A. Inicial sólo por Servicio | Simple con un Servicio. | Duplica/contradice saldo con Servicios simultáneos. |
-| B. Conteo por Periodo | Alineado a cortes y reportes. | No explica primera existencia y no puede sobrescribir saldo. |
-| C. Combinada — recomendada | Línea base y conciliaciones por Periodo. | Requiere decidir cómo aprobar diferencias. |
+| A. Inicial por Servicio | Cumple RN-INV-001. | Exige política física ante Servicios simultáneos. |
+| B. Conteo por Periodo | Alineado a cortes. | No explica el inventario inicial del Servicio. |
+| C. Saldo único por Planta | Antes propuesto. | Contradice RN-INV-001; descartado para este flujo. |
 
-La alternativa C propone:
-
-- Saldo futuro único por Planta/Material/condición, no por Servicio, conforme a RN-013. Servicio y Periodo son contexto, autorización y reporte.
-- Primer conteo aprobado: evidencia para una entrada inicial futura, que MV-064 crea de forma explícita y trazable, no como efecto implícito de aprobación.
-- Conteo posterior: evidencia física de corte contra saldo calculado. Una diferencia exige ajuste autorizado futuro, no actualización directa.
-- Cierre: inventario congelado conserva movimientos aprobados y conciliación aprobada, sin reescribir cortes anteriores; RN-014 trasladará el cierre al siguiente corte del mismo Servicio/Planta.
+La definición vigente es la alternativa A con saldo operativo por Servicio/Material:
+el levantamiento inicial aprobado origina la entrada inicial trazable del propio
+Servicio; el final aprobado de cada reporte alimenta únicamente el siguiente
+reporte consecutivo del mismo Servicio. Véase la auditoría para tablas, escenarios
+de simultaneidad y distinción entre saldo, movimiento y snapshot.
 
 Entradas, salidas, instalación, retiro, recobro y ajuste cambian saldo. El levantamiento sólo declara cantidad encontrada; no crea movimientos al guardar ni al enviar.
 
 ## Seguridad, concurrencia y trazabilidad
 
 - Reautorizar cada acción. IDs, ruta y estado procedentes de Livewire no son autoridad.
-- Consultar el Servicio dentro del alcance del actor y validar explícitamente Planta/Cliente activos, Servicio activo, Periodo y asignación.
+- Consultar el Servicio dentro del alcance del actor y validar explícitamente Planta/Cliente activos, Servicio activo y asignación. El Periodo se revalida en los movimientos posteriores.
 - Bloquear encabezado en envío/devolución/aprobación y las relaciones locales en aprobación; transacción completa para evitar habilitaciones parciales.
 - Rechazar conflictos de revisión con mensaje comprensible; el índice no sustituye el bloqueo.
 - Impedir autoaprobación y conservar creador, actor de eventos y fechas.
@@ -153,7 +171,7 @@ Entradas, salidas, instalación, retiro, recobro y ajuste cambian saldo. El leva
 
 ## Propuesta de interfaz
 
-**Supervisor:** Mis servicios → Servicio asignado → Inventario → Nuevo levantamiento. Identifica Servicio, Cliente, Planta, Periodo y fecha. Usa búsqueda remota por código/descripción, agrega renglones con cantidad y observación, muestra estado local y permite Guardar borrador o Enviar. No usa una lista completa en memoria ni habilita materiales.
+**Supervisor:** Mis servicios → Servicio asignado → Inventario → Nuevo levantamiento. Identifica Servicio, Cliente, Planta y fecha. Usa búsqueda remota por código/descripción, agrega renglones con cantidad y observación, muestra estado local y permite Guardar borrador o Enviar. No usa una lista completa en memoria ni habilita materiales.
 
 **Jefe:** Servicios → Levantamientos pendientes → Revisar. Ve contexto, revisión, renglones históricos, estado local y bitácora. Sólo Solicitar correcciones (comentario obligatorio) o Aprobar; la aprobación indica materiales a habilitar y exige confirmar cualquier reactivación local.
 

@@ -1125,3 +1125,138 @@ que la captura MV-055, hasta definir capturas retrospectivas. La lectura histór
 requiere sólo autorización de consulta del hallazgo, no las condiciones actuales
 de escritura. No hay eliminación, edición, estados, seguimiento ni fotografías
 obligatorias.
+
+## AUD-INVENTARIO-01 — inventario independiente por Servicio — 2026-12-09
+
+Responsable funcional: responsable del proyecto. RN-INV-001 reemplaza para el
+inventario operativo/documental la propuesta anterior de saldo único por Planta:
+cada `MaintenanceService` tendrá levantamiento inicial, saldo y movimientos
+propios. La Planta continúa como contexto físico derivable del Servicio y
+`plant_materials` conserva exclusivamente la habilitación local; no es una tabla
+de existencias. Un Servicio nuevo no copia el cierre de otro, aunque pertenezca a
+la misma Planta, y puede comenzar con cero o materiales distintos.
+
+RN-INV-002 aprueba continuidad solamente entre Periodos consecutivos del mismo
+Servicio: el final aprobado del Periodo anterior es el inicial del siguiente. No
+se recalculan ni reescriben cortes aprobados o cerrados. AUD-INVENTARIO-01
+propuso originalmente snapshot por Reporte; FIX-AUD-INVENTARIO-01 lo sustituye
+como recomendación por un único snapshot por Periodo que consume el Reporte, sin
+crear esquema en estas actividades. La separación final de `MaintenancePeriod` y
+`MaintenanceReport`, permisos de levantamiento, precisión, concurrencia y
+materiales deshabilitados quedan pendientes antes de migraciones. Ver
+`auditoria-modelo-inventarios-por-servicio.md`.
+
+## FIX-AUD-INVENTARIO-01 — resolución estructural previa a MV-063 — 2026-12-09
+
+**Estatus: recomendación documental pendiente de aprobación; no autoriza esquema.**
+Para eliminar la dependencia MV-073/MV-080, se recomienda un snapshot único por
+Periodo (`maintenance_period_inventories` y líneas), diseñado en MV-073,
+materializado/encadenado en MV-074 y consumido por el Reporte futuro de MV-080;
+se descarta duplicar líneas bajo `maintenance_reports`. La continuidad no depende
+de que la tabla Reporte ya exista.
+
+La materialización inicial propuesta por MV-064 es transaccional e idempotente:
+cada línea de la revisión aprobada origina como máximo un movimiento `initial`
+con `source_lifting_line_id` único y un balance por Servicio/Material. `initial`
+establece el saldo y alimenta la columna Inicial, nunca Entradas. El valor cero
+permanece como línea y movimiento de tipo initial de cantidad cero. Fallo
+transaccional revierte el lote; un reintento procesa el lote completo. Si ya hubo
+movimientos ordinarios en el primer Periodo, no se retrofecha el inventario: se
+bloquea y requiere conciliación auditada.
+
+Se recomienda reutilizar `MaintenancePeriod.status`, `submitted_at`, `approved_at`
+y `closed_at` como fuente única del ciclo de corte. El Reporte no repetiría estado
+ni hitos; `MaintenancePeriodLifecycle::close()` conservaría el requisito de
+estado `approved`. Antes de implementarlo debe confirmarse que no se requiere
+aprobación editorial separada y aprobar una bitácora única de transiciones del
+Periodo en MV-087 para actores, fechas y motivos. Las columnas actuales no se
+eliminan ni modifican en esta decisión.
+
+Las líneas de levantamiento se proponen versionadas por `(levantamiento, revisión,
+material)`: cada envío congela líneas y snapshots, devolución crea la siguiente
+revisión editable copiando la anterior, y la aprobación identifica la revisión
+exacta en el evento. Un lock y comparación de revisión rechazarían escrituras
+concurrentes obsoletas; el supuesto de un único borrador inicial por Servicio
+requiere confirmación.
+
+Quedan pendientes de aprobación: frontera Periodo/Reporte, snapshot de corte,
+idempotencia/excepción de initial cero y manejo de corte ya movido, versionado y
+concurrencia de levantamientos, actoría durable, y las decisiones de inventario
+enumeradas en la auditoría consolidada. No comenzar MV-063 ni migraciones hasta
+resolver los puntos bloqueantes.
+
+## CIERRE-INVENTARIO-01 — selección editorial y verificación previa a MV-063 — 2026-12-09
+
+Responsable: usuario responsable del proyecto. Referencia: solicitud adjunta
+«KP GROUP — CIERRE-INVENTARIO-01», reglas consolidadas, selección editorial y
+bloqueos de MV-063. Estatus: las aclaraciones funcionales siguientes están
+aprobadas; diseños de esquema y workflow expresamente marcados como propuesta
+requieren confirmación. Alcance: documentación solamente; sin código, migraciones,
+permisos ni datos.
+
+### Decisiones funcionales aprobadas
+
+- RN-INV-001: saldo operativo/documental por Servicio/Material, con N y R
+  separados. La Planta se deriva del Servicio. `plant_materials` sigue siendo
+  habilitación local, no existencias. No se copia ni transfiere inventario entre
+  Servicios, aunque compartan Planta.
+- RN-INV-002: el final aprobado de un Periodo es el inicial del siguiente Periodo
+  consecutivo del mismo Servicio. No se modifica el histórico aprobado.
+- Aclaración RN-021/RN-022: Esteban elige qué actividades ejecutadas aparecen en
+  el Reporte del cliente. Puede seleccionar cero, algunas o todas y ordenar la
+  selección. Las excluidas permanecen en operación e historial; la selección no
+  elimina ni modifica actividad, avance, estado, evidencia, cantidad, movimientos
+  o saldos. Todos los movimientos válidos del Periodo integran su corte de
+  inventario, independientemente de si la actividad relacionada aparece en el
+  PDF. Esto no aprueba interfaz ni esquema de selección.
+- RN-023/RN-024 y RC-022 se conservan: un Reporte por Periodo y el PDF oficial
+  después de aprobación de Esteban.
+
+### Modelo conceptual de selección (propuesta)
+
+La inspección confirma que `MaintenanceActivity` pertenece a un Servicio,
+mientras cada `MaintenanceActivityProgress` identifica su Periodo. Una actividad
+puede tener avances en más de un Periodo. Para mantener el corte exacto se propone
+persistir la selección de avances del Periodo del Reporte, con orden y snapshots
+suficientes para reproducir el contenido aprobado; la presentación puede agrupar
+renglones por actividad. No seleccionar solo el ID de actividad para luego
+expandir todo su historial ni duplicar/alterar la evidencia fuente. Los hallazgos
+seleccionados también deben pertenecer al Servicio y Periodo del Reporte.
+
+RC-022 fundamenta la relación 1:1 Reporte–Periodo. Reutilizar
+`MaintenancePeriod.status` como única aprobación del Reporte y mantener el Reporte
+como artefacto es propuesta FIX-AUD pendiente de confirmar bajo RN-021/RN-024.
+Cualquiera que sea el diseño aprobado, la aprobación debe congelar selección
+editorial, corte de inventario y entradas necesarias para reproducir el PDF; actor,
+fecha y acción de la primera aprobación deben registrarse junto con la primera
+implementación de esa transición, no aplazarse a MV-087. Un PDF aprobado será
+inmutable.
+
+### Dependencias, cronograma y bloqueos reales
+
+Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas
+programadas de MV-063 (07/12), MV-064 (07/12) y MV-065 (08/12) ya transcurrieron
+y continúan `Por iniciar`: hay desfase comprobable, pero no estimación autorizada
+para recalcular fecha final. No se cambia Gantt ni se declara recuperado el plan.
+
+Se proponen subactividades técnicas sin IDs oficiales para MV-064: 064-A estructura
+versionada del levantamiento antes de la FK de origen; 064-B revisión, devolución
+y aprobación; 064-C materialización inicial atómica e idempotente. La dependencia
+es concreta: `inventory_movements.source_lifting_line_id` no puede tener FK antes
+de existir la tabla de líneas del levantamiento. Por ello 064-A debe preceder la
+migración que cree esa FK, aunque MV-063 mantenga su lugar como diseño previo.
+Esta secuencia debe resolverse antes de migrar; las subactividades no cambian
+fechas ni autorizan su ejecución.
+
+MV-063 puede documentarse conceptualmente, pero su esquema no está listo para
+migrar. Bloquean el diseño físico: precisión/unidad/redondeo de cantidades;
+catálogo cerrado y efecto contable/signo por tipo de movimiento, especialmente
+ajustes; la dependencia FK anterior; y la inicialización ante movimientos
+ordinarios preexistentes y el caso initial cero. Custodia cuando coinciden dos
+Servicios en una Planta y exigencia de habilitación local bloquean reglas de
+operación/autorización de MV-064…072. Pendientes editoriales y de aprobación
+Periodo/Reporte bloquean MV-080/081+, no MV-063 por sí mismos.
+
+La actualización consolidada se refleja en `.ai/rules/kpgroup-domain.md` y en
+las secciones afectadas de reglas, arquitectura, modelo y estado. El detalle y la
+clasificación completa constan en `docs/auditoria-modelo-inventarios-por-servicio.md`.
