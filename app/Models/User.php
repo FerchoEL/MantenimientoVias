@@ -40,6 +40,11 @@ class User extends Authenticatable implements FilamentUser
         return $this->hasMany(MaintenanceFinding::class, 'created_by');
     }
 
+    public function inventoryMovementsPerformed(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class, 'performed_by');
+    }
+
     public function maintenanceFindingEvidences(): HasMany
     {
         return $this->hasMany(MaintenanceFindingEvidence::class, 'uploaded_by');

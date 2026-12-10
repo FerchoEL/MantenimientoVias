@@ -146,6 +146,11 @@ class MaintenanceActivity extends Model
         return $this->hasMany(MaintenanceActivityProgress::class);
     }
 
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class);
+    }
+
     public function events(): HasMany
     {
         return $this->hasMany(MaintenanceActivityEvent::class);

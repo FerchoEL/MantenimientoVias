@@ -2636,3 +2636,20 @@ local afectan después las operaciones MV-064…072; selección editorial y cicl
 Reporte/Periodo afectan MV-080/081+. El Gantt conserva IDs/fechas: MV-063/064 del
 07/12 y MV-065 del 08/12 están vencidas y siguen `Por iniciar`; el desfase no se
 reestimó. No se modificaron migraciones, datos, permisos ni Gantt.
+
+### MV-063 — estructura base de movimientos auditables — 2026-12-10
+
+**Estado: implementación de esquema/modelos completada; migraciones no aplicadas
+a MariaDB operativa; no hay flujo de inventario implementado.** Se añadieron las
+tablas `service_material_balances` e `inventory_movements`, enum de tipos,
+relaciones Eloquent, validaciones de precisión/consistencia e inmutabilidad de
+eventos. La FK al origen de levantamiento se difiere a MV-064. Esto actualiza el
+estado de diseño pendiente descrito en la entrada del 2026-12-09; el Gantt no se
+modificó.
+
+Las pruebas dirigidas SQLite aprobaron: 16 pruebas, 73 aserciones. La prueba
+MariaDB específica fue omitida porque requiere una instancia aislada provisionada;
+por tanto, el atributo unsigned DECIMAL no se validó en MariaDB en esta ejecución.
+La suite completa aprobó: 611 pruebas ejecutadas, 602 aprobadas, 9 omitidas, 0
+fallidas y 3,450 aserciones (código de salida 0). No se ejecutaron migraciones,
+seeders ni escrituras de datos operativos; no se cambiaron permisos.

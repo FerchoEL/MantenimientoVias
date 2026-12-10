@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasManyThrough;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -112,6 +113,16 @@ class MaintenanceService extends Model
     public function periods(): HasMany
     {
         return $this->hasMany(MaintenancePeriod::class);
+    }
+
+    public function serviceMaterialBalances(): HasMany
+    {
+        return $this->hasMany(ServiceMaterialBalance::class, 'maintenance_service_id');
+    }
+
+    public function inventoryMovements(): HasManyThrough
+    {
+        return $this->hasManyThrough(InventoryMovement::class, ServiceMaterialBalance::class, 'maintenance_service_id', 'service_material_balance_id');
     }
 
     public function workProgramItems(): HasMany

@@ -28,6 +28,14 @@ la selección editorial del PDF no altera actividad, avances, evidencias,
 cantidades o movimientos. La selección del Reporte debe limitar avances al
 Periodo exacto, porque una actividad lógica puede abarcar varios Periodos.
 
+MV-063 agrega la estructura base de `service_material_balances` por Servicio y
+Material y `inventory_movements` por Periodo, con FKs restrictivas, cantidades
+DECIMAL(14,3), actor, tiempo efectivo y registro, y tipo enumerado en PHP. El
+modelo conserva movimientos inmutables y valida coherencia de Servicio y efecto
+aritmético; no implementa aún operaciones ni modifica balances al capturar.
+La FK al renglón de levantamiento queda para MV-064. La validación de coherencia
+entre Servicios es de aplicación, no una restricción compuesta de base de datos.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 

@@ -78,6 +78,11 @@ class MaintenancePeriod extends Model
         return $this->hasMany(MaintenanceActivityProgress::class);
     }
 
+    public function inventoryMovements(): HasMany
+    {
+        return $this->hasMany(InventoryMovement::class);
+    }
+
     public function findings(): HasMany
     {
         return $this->hasMany(MaintenanceFinding::class);

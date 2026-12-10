@@ -17,7 +17,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
-| Propuestas AUD-INVENTARIO-01: `inventory_liftings`, `service_material_balances`, `inventory_movements` | levantamiento inicial por Servicio; saldo Servicio/Material; movimientos por Periodo | ninguna existe todavía; no duplicar Planta ni Servicio derivable del Periodo |
+| MV-063: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | tablas y modelos implementados; no duplicar Planta ni Servicio derivable del Periodo; origen de levantamiento se añadirá en MV-064 |
 | Propuestas FIX-AUD-INVENTARIO-01: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | initial, entries, exits, adjustments, final por Periodo | snapshot canónico único; el Reporte futuro 1:1 lo consume, no replica sus líneas |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
 | Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
@@ -63,6 +63,45 @@ del mismo Servicio; la propuesta FIX-AUD-INVENTARIO-01 conserva un único snapsh
 por Periodo que consume el Reporte. No hay transferencia entre contratos o Plantas.
 La especificación, diccionario, índices y decisiones pendientes están en
 [auditoria-modelo-inventarios-por-servicio.md](auditoria-modelo-inventarios-por-servicio.md).
+
+## MV-063 — estructura base de movimientos auditables
+
+MV-063 implementa únicamente persistencia base; no agrega captura, aprobación,
+saldo automático, inventarios por Planta ni movimientos operativos.
+
+| Tabla/campo | Procedencia y propósito | Derivable / controles |
+|---|---|---|
+| `service_material_balances.id` | Identidad técnica del saldo | No contiene información de negocio |
+| `maintenance_service_id` | Servicio dueño del saldo | FK restrictiva; Planta se deriva del Servicio |
+| `material_id` | Material global del saldo | FK restrictiva; grupo, tipo N/R y unidad se derivan de `materials` |
+| `quantity` | Saldo materializado, `DECIMAL(14,3)`, no negativo, default `0.000` | Único por `(maintenance_service_id, material_id)`; no es una captura ni una conversión N/R |
+| `created_at`, `updated_at` | Ciclo de vida de la fila de saldo | Se actualizan junto con la entidad balance |
+| `inventory_movements.id` | Identidad técnica del evento | Histórico inmutable mediante el modelo |
+| `service_material_balance_id` | Saldo Servicio/Material afectado | FK restrictiva; identifica Servicio y Material indirectamente |
+| `maintenance_period_id` | Periodo al que pertenece el evento | FK restrictiva; el modelo exige que Periodo y saldo sean del mismo Servicio |
+| `maintenance_activity_id` | Actividad relacionada, nullable | FK restrictiva cuando existe; el modelo exige el mismo Servicio del Periodo |
+| `type` | `initial`, `entry`, `exit`, `adjustment_in`, `adjustment_out` | Enum PHP y validación del modelo; no hay catálogo/tabla adicional |
+| `quantity` | Magnitud positiva del movimiento, `DECIMAL(14,3)` | Sin signo embebido; el tipo define sumar o restar |
+| `balance_before`, `balance_after` | Saldos exactos antes/después, `DECIMAL(14,3)` | El modelo valida el efecto aritmético según tipo; no se usan floats |
+| `occurred_at` | Fecha/hora efectiva del evento | Se conserva separada del registro técnico |
+| `performed_by` | Usuario actor del evento | FK restrictiva |
+| `reason` | Motivo opcional para tipos ordinarios; requerido para ajustes | No se infiere ni se reemplaza por otro dato |
+| `created_at` | Fecha/hora de registro | Generada al insertar; no existe `updated_at` |
+
+Índices: saldo único por Servicio/Material; movimientos por saldo/fecha/id,
+Periodo/fecha/id y actividad. Todas las FKs restringen borrado y actualización.
+La BD usa columnas DECIMAL unsigned para cantidades/saldos no negativos; la
+prueba SQLite verifica estructura y reglas del modelo, mientras la comprobación
+MariaDB dedicada está condicionada a una instancia aislada. SQLite no representa
+por sí sola la garantía unsigned de MariaDB.
+
+La correspondencia entre Servicio del saldo, Servicio del Periodo y Servicio de
+la actividad es una validación Eloquent, no una FK compuesta; escrituras SQL
+directas o Query Builder pueden eludirla. Las operaciones futuras deben además
+validar estado del Periodo, fechas, autorización, concurrencia y vigencia de
+catálogo. La tabla no incluye aún `source_lifting_line_id`: la FK se agrega en la
+migración incremental de MV-064 cuando exista la línea del levantamiento. No se
+alteran `plant_materials` ni sus habilitaciones.
 
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 

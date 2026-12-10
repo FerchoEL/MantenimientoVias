@@ -1232,6 +1232,31 @@ fecha y acción de la primera aprobación deben registrarse junto con la primera
 implementación de esa transición, no aplazarse a MV-087. Un PDF aprobado será
 inmutable.
 
+### MV-063 — persistencia base de movimientos auditables — 2026-12-10
+
+Se implementan `service_material_balances` (único por Servicio/Material) e
+`inventory_movements` ligados a ese saldo y a un Periodo. Se usa `DECIMAL(14,3)`
+para magnitudes y saldos, sin cálculo con floats; las cantidades no admiten
+negativos. Los tipos son `initial`, `entry`, `exit`, `adjustment_in` y
+`adjustment_out`: el signo se deriva del tipo, no se guarda como cantidad
+firmada. Los ajustes requieren motivo. N y R siguen siendo materiales distintos.
+
+Las filas de movimiento son inmutables por el modelo, sin `updated_at`; las FKs
+son restrictivas. El modelo verifica que saldo, Periodo y actividad opcional
+pertenezcan al mismo Servicio y que el saldo anterior/posterior corresponda al
+tipo y cantidad. Esta consistencia entre Servicios no es una FK compuesta y las
+escrituras SQL/Query Builder directas no invocan esas validaciones. La BD
+implementa DECIMAL unsigned; la comprobación específica MariaDB requiere una
+instancia de pruebas aislada.
+
+La estructura no crea líneas de levantamiento ni incluye todavía
+`source_lifting_line_id`; se añadirá con FK en MV-064 cuando exista su tabla.
+No se implementan procesos de captura, aprobación, inicialización, actualización
+automática del balance, permisos ni interfaces, y no se aplicó la migración a
+MariaDB operativa. Esta decisión sustituye para la persistencia base las dudas
+de precisión y catálogo de tipos registradas en el cierre previo; no resuelve
+pendientes de flujos posteriores ni autoriza implementarlos.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

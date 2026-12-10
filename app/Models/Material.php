@@ -90,6 +90,11 @@ class Material extends Model
         return $this->hasMany(PlantMaterial::class);
     }
 
+    public function serviceMaterialBalances(): HasMany
+    {
+        return $this->hasMany(ServiceMaterialBalance::class);
+    }
+
     #[Scope]
     protected function active(Builder $query): Builder
     {
