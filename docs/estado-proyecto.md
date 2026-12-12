@@ -2653,3 +2653,37 @@ por tanto, el atributo unsigned DECIMAL no se validó en MariaDB en esta ejecuci
 La suite completa aprobó: 611 pruebas ejecutadas, 602 aprobadas, 9 omitidas, 0
 fallidas y 3,450 aserciones (código de salida 0). No se ejecutaron migraciones,
 seeders ni escrituras de datos operativos; no se cambiaron permisos.
+
+### MV-064-A — captura del levantamiento físico inicial por Servicio — 2026-12-10
+
+**Estado: implementación y pruebas automatizadas en SQLite aislada; pendiente de
+validación visual/funcional por responsable y de aplicar migración en una ventana
+autorizada.** Se implementó el borrador único por Servicio, edición con control
+de versión, envío transaccional con snapshots de materiales y evento auditable.
+La captura se limita al Supervisor con asignación vigente y nuevo permiso
+`maintenance.inventory.lifting.capture`; el seeder se amplió sólo para crear
+ese permiso y asignarlo al rol Supervisor. No se añadieron aprobación, devolución,
+materialización, saldos ni movimientos.
+
+La migración MV-064-A no se aplicó a MariaDB operativa. Las pruebas de esta tarea
+se ejecutan sobre SQLite `:memory:` con llaves foráneas; la compatibilidad física
+de unsigned DECIMAL, bloqueos y concurrencia MariaDB queda pendiente de una
+instancia aislada. Las pruebas dirigidas de MV-064-A y permisos sumaron 49
+ejecuciones y 451 aserciones aprobadas. La suite completa aprobó 622 pruebas: 612
+aprobadas, 10 omitidas y ninguna fallida (3,508 aserciones; código de salida 0).
+Pint y `git diff --check` terminaron correctamente. El Gantt no se modificó.
+
+#### FIX-MV-064-A-02 — consolidación de materiales repetidos — 2026-12-11
+
+El borrador ahora agrupa por material el estado completo recibido y suma
+cantidades con `BigDecimal` a escala 3 antes de reemplazar las líneas. Se conserva
+la restricción única, los registros N/R independientes, las cantidades cero y
+las observaciones de partidas repetidas (concatenadas en orden con salto de
+línea). Se notifica al Supervisor del material y total consolidado. La prueba
+Livewire confirma una sola línea y la misma cantidad después de recargar y volver
+a guardar; las pruebas de dominio cubren edición sin acumulación, desbordamiento,
+aislamiento entre Servicios y ausencia de efectos contables. Las pruebas dirigidas
+aprobaron 14 pruebas y 88 aserciones. La suite completa aprobó 628 pruebas: 618
+aprobadas, 10 omitidas y ninguna fallida (3,560 aserciones; código de salida 0).
+Pint y `git diff --check` aprobaron. No se ejecutaron migraciones, seeders ni
+escrituras en MariaDB operativa.

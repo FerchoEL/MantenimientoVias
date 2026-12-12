@@ -1257,6 +1257,37 @@ MariaDB operativa. Esta decisión sustituye para la persistencia base las dudas
 de precisión y catálogo de tipos registradas en el cierre previo; no resuelve
 pendientes de flujos posteriores ni autoriza implementarlos.
 
+### MV-064-A — captura y envío del levantamiento inicial — 2026-12-10
+
+Se implementa un levantamiento inicial único por Servicio con revisión 1; las
+líneas guardadas en borrador son editables y cada envío congela la revisión con
+snapshots de catálogo y un evento `submitted`. Un permiso nuevo y específico,
+`maintenance.inventory.lifting.capture`, se asigna sólo al rol Supervisor. Los
+permisos existentes `maintenance.inventory.view` y
+`maintenance.inventory.move` no autorizan escritura de un conteo físico: el
+primero es de consulta y el segundo corresponde a movimientos, mientras que
+`maintenance.inventory.adjust` no aplica a esta captura. La Policy de Servicio,
+la asignación vigente y el estado activo del Servicio, Planta y Cliente se
+revalidan en servidor en cada escritura.
+
+Las cantidades usan `DECIMAL(14,3)`, permiten cero y se validan con aritmética
+decimal exacta; el catálogo global activo se consulta sin exigir habilitación en
+`plant_materials`. El borrador y su envío no crean movimientos, balances ni
+habilitaciones. Un contador técnico de borrador distingue ediciones concurrentes
+dentro de una misma revisión, separado del número de revisión funcional. La
+aprobación, devolución y materialización inicial permanecen fuera de MV-064-A.
+
+### FIX-MV-064-A-02 — consolidación de partidas repetidas — 2026-12-11
+
+El formulario puede contener varias partidas del mismo material cuando el conteo
+se toma en lugares distintos. Antes de persistir, el dominio consolida el estado
+completo recibido agrupando por `material_id` y sumando con `BigDecimal` en escala
+3; no suma el payload sobre el total previamente guardado. El total consolidado
+debe caber en `DECIMAL(14,3)`. N y R siguen separados por sus identidades de
+Material. Las observaciones no vacías se conservan en orden de captura, unidas
+por salto de línea dentro de la observación consolidada; no se infieren ni crean
+ubicaciones. La restricción única existente permanece vigente.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

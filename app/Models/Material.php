@@ -95,6 +95,11 @@ class Material extends Model
         return $this->hasMany(ServiceMaterialBalance::class);
     }
 
+    public function inventoryLiftingLines(): HasMany
+    {
+        return $this->hasMany(InventoryLiftingLine::class);
+    }
+
     #[Scope]
     protected function active(Builder $query): Builder
     {

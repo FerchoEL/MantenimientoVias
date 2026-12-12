@@ -36,6 +36,25 @@ aritmético; no implementa aún operaciones ni modifica balances al capturar.
 La FK al renglón de levantamiento queda para MV-064. La validación de coherencia
 entre Servicios es de aplicación, no una restricción compuesta de base de datos.
 
+### MV-064-A — captura del levantamiento inicial
+
+`InventoryLiftingCapture` es la frontera única de lectura/escritura del borrador
+y del envío. En cada escritura revalida rol Supervisor, permiso específico,
+visibilidad y autorización de operación del Servicio, asignación vigente y
+estado activo de Servicio/Planta/Cliente bajo transacción y bloqueos. El formulario
+operativo se expone desde la página del Servicio en `/supervisor`; la búsqueda
+remota de materiales se limita a resultados activos por código o descripción.
+La habilitación local de Planta se muestra como dato, pero no se exige ni se
+modifica.
+
+El borrador usa un contador de concurrencia distinto de la revisión funcional.
+El envío congela las líneas con snapshots y registra un evento inmutable en la
+misma transacción antes de cambiar el estado. Cantidades se validan como decimales
+exactos compatibles con `DECIMAL(14,3)`. El permiso
+`maintenance.inventory.lifting.capture` se asigna sólo a Supervisor; consulta,
+movimientos y ajustes no sustituyen este permiso. No se materializan saldos ni
+movimientos en esta etapa.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 

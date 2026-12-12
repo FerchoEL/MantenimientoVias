@@ -18,6 +18,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
 | MV-063: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | tablas y modelos implementados; no duplicar Planta ni Servicio derivable del Periodo; origen de levantamiento se añadirá en MV-064 |
+| MV-064-A: `inventory_liftings`, `inventory_lifting_lines`, `inventory_lifting_events` | captura inicial única por Servicio, revisión y evento de envío | encabezado único por Servicio; líneas únicas por levantamiento/revisión/material; eventos únicos por levantamiento/revisión/tipo; FKs restrictivas |
 | Propuestas FIX-AUD-INVENTARIO-01: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | initial, entries, exits, adjustments, final por Periodo | snapshot canónico único; el Reporte futuro 1:1 lo consume, no replica sus líneas |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
 | Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
@@ -817,3 +818,28 @@ bloqueo y compensa sólo los archivos nuevos si falla la transacción.
 ### MV-042 — ubicación real
 
 Toda actividad diaria nueva debe conservar un `track_section_id` junto con su Vía derivada, o un `track_switch_id`; ninguna referencia representa una lista. Un Tramo determina su Vía por `track_sections.track_id`, sin duplicar esa relación en `maintenance_activities`. No se permite la captura general ni sin ubicación; los registros históricos existentes no se modifican. Los nombres históricos de ubicación ya existentes se conservan en la actividad.
+
+### MV-064-A — levantamiento físico inicial
+
+`inventory_liftings` conserva un único encabezado por Servicio, actor creador,
+fecha del conteo, observaciones, estado, revisión y contador de versión del
+borrador. `inventory_lifting_lines` registra material global, cantidad física
+`DECIMAL(14,3)`, observaciones y snapshots de código, descripción, N/R, grupo,
+unidad y símbolo al enviar. La unicidad por `(inventory_lifting_id, revision,
+material_id)` impide duplicados dentro de una revisión; el valor cero es válido y
+la ausencia de línea no equivale a cero. `inventory_lifting_events` conserva el
+actor y fecha técnica del evento `submitted`, único por revisión. Las FKs
+restringen borrado y actualización; los modelos impiden edición ordinaria tras
+el envío.
+
+El formulario admite partidas repetidas durante el conteo; la capa de dominio
+las consolida por Material mediante suma decimal exacta antes de guardar una
+línea por material/revisión. Observaciones no vacías se concatenan en orden de
+captura, separadas por salto de línea. La suma no incorpora el valor previamente
+persistido y rechaza exceder `DECIMAL(14,3)`; la unicidad física no se elimina.
+
+El Servicio no duplica Planta. Los modelos relacionan el levantamiento con
+Servicio, líneas con Material y eventos con Usuario. Captura usa materiales
+globales activos sin requerir `plant_materials`; guardar o enviar no crea ni
+modifica habilitaciones, saldos, movimientos o Periodos. Revisión/aprobación,
+devolución y materialización quedan fuera de MV-064-A.

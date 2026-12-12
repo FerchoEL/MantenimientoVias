@@ -21,6 +21,10 @@ class ViewMaintenanceService extends ViewRecord
                 ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record, 'relation' => 'programa'])),
             Action::make('activityHistory')->label('Mis registros')
                 ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record, 'relation' => 'actividades'])),
+            Action::make('inventoryLifting')->label('Inventario inicial')
+                ->visible(fn (MaintenanceService $record): bool => auth()->user()?->hasRole('Supervisor', 'web')
+                    && (auth()->user()?->can('maintenance.inventory.view') ?? false))
+                ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('inventory-lifting', ['record' => $record])),
         ];
     }
 }

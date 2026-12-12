@@ -70,6 +70,8 @@ class RolePermissionSeeder extends Seeder
             Permission::findOrCreate($permission, 'web');
         }
 
+        Permission::findOrCreate('maintenance.inventory.lifting.capture', 'web');
+
         $admin = Role::findOrCreate('Administrador', 'web');
         $jefe = Role::findOrCreate('Jefe de supervisores', 'web');
         $supervisor = Role::findOrCreate('Supervisor', 'web');
@@ -100,6 +102,7 @@ class RolePermissionSeeder extends Seeder
             'maintenance.finding.update',
             'maintenance.inventory.view',
             'maintenance.inventory.move',
+            'maintenance.inventory.lifting.capture',
             'maintenance.material.view',
             'maintenance.report.view',
             'maintenance.report.submit',

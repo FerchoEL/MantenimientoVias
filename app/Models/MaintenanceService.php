@@ -120,6 +120,11 @@ class MaintenanceService extends Model
         return $this->hasMany(ServiceMaterialBalance::class, 'maintenance_service_id');
     }
 
+    public function inventoryLifting(): HasOne
+    {
+        return $this->hasOne(InventoryLifting::class, 'maintenance_service_id');
+    }
+
     public function inventoryMovements(): HasManyThrough
     {
         return $this->hasManyThrough(InventoryMovement::class, ServiceMaterialBalance::class, 'maintenance_service_id', 'service_material_balance_id');

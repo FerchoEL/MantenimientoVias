@@ -41,10 +41,13 @@ class TrackCatalogAuthorizationAndResourcesTest extends DatabaseTestCase
         $jefe = Role::findByName('Jefe de supervisores', 'web');
         $supervisor = Role::findByName('Supervisor', 'web');
 
-        $this->assertSame(50, Permission::count());
+        $this->assertSame(51, Permission::count());
         $this->assertCount(50, $admin->permissions);
         $this->assertCount(46, $jefe->permissions);
-        $this->assertCount(20, $supervisor->permissions);
+        $this->assertCount(21, $supervisor->permissions);
+        $this->assertFalse($admin->hasPermissionTo('maintenance.inventory.lifting.capture'));
+        $this->assertFalse($jefe->hasPermissionTo('maintenance.inventory.lifting.capture'));
+        $this->assertTrue($supervisor->hasPermissionTo('maintenance.inventory.lifting.capture'));
         $this->assertTrue($admin->hasPermissionTo('maintenance.track.manage'));
         $this->assertTrue($jefe->hasPermissionTo('maintenance.track-switch.view'));
         $this->assertFalse($supervisor->hasPermissionTo('maintenance.track.view'));

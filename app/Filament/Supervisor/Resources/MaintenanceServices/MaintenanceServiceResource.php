@@ -7,6 +7,7 @@ use App\Filament\Resources\MaintenanceServices\RelationManagers\FindingsRelation
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListHistoricalMaintenanceServices;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ManageInventoryLifting;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
 use App\Models\MaintenanceService;
@@ -83,6 +84,7 @@ class MaintenanceServiceResource extends Resource
         return [
             'index' => ListMaintenanceServices::route('/'),
             'history' => ListHistoricalMaintenanceServices::route('/historial'),
+            'inventory-lifting' => ManageInventoryLifting::route('/{record}/inventario-inicial'),
             'view' => ViewMaintenanceService::route('/{record}'),
         ];
     }
