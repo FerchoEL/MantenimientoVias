@@ -48,23 +48,55 @@ class InventoryLifting extends Model
                 return;
             }
 
-            $persistedStatus = $lifting->getRawOriginal('status');
+            $persistedStatus = InventoryLiftingStatus::from($lifting->getRawOriginal('status'));
+            $persistedRevision = (int) $lifting->getRawOriginal('revision');
 
-            if ($persistedStatus !== InventoryLiftingStatus::Draft->value) {
-                throw ValidationException::withMessages([
-                    'inventory_lifting' => 'Un levantamiento enviado no se puede modificar.',
-                ]);
-            }
+            if ($persistedStatus === InventoryLiftingStatus::Draft) {
+                if ($lifting->isDirty('revision') || ($lifting->isDirty('status') && $lifting->status !== InventoryLiftingStatus::Submitted)) {
+                    throw ValidationException::withMessages([
+                        'status' => 'La única transición disponible para el borrador es enviarlo a revisión.',
+                    ]);
+                }
+            } elseif ($persistedStatus === InventoryLiftingStatus::Submitted) {
+                if ($lifting->isDirty('revision') || ($lifting->isDirty('status') && ! in_array($lifting->status, [InventoryLiftingStatus::ChangesRequested, InventoryLiftingStatus::Approved], true))) {
+                    throw ValidationException::withMessages([
+                        'status' => 'La revisión enviada sólo puede devolverse o aprobarse mediante el flujo autorizado.',
+                    ]);
+                }
 
-            if ($lifting->isDirty('revision')) {
-                throw ValidationException::withMessages([
-                    'revision' => 'La revisión sólo puede cambiar mediante el flujo de revisión autorizado.',
-                ]);
-            }
+                if (array_diff(array_keys($lifting->getDirty()), ['status']) !== []) {
+                    throw ValidationException::withMessages([
+                        'inventory_lifting' => 'Un levantamiento enviado no se puede modificar.',
+                    ]);
+                }
 
-            if ($lifting->isDirty('status') && $lifting->status !== InventoryLiftingStatus::Submitted) {
+                if ($lifting->isDirty('status')) {
+                    $requiredEvent = $lifting->status === InventoryLiftingStatus::ChangesRequested
+                        ? 'changes_requested'
+                        : 'approved';
+
+                    if (! $lifting->events()->where('revision', $persistedRevision)->where('event', $requiredEvent)->exists()) {
+                        throw ValidationException::withMessages([
+                            'status' => 'La transición requiere su evento auditable correspondiente.',
+                        ]);
+                    }
+                }
+            } elseif ($persistedStatus === InventoryLiftingStatus::ChangesRequested) {
+                $isOpeningRevision = $lifting->status === InventoryLiftingStatus::Draft
+                    && $lifting->isDirty('revision')
+                    && (int) $lifting->revision === $persistedRevision + 1
+                    && $lifting->isDirty('draft_version')
+                    && (int) $lifting->draft_version > (int) $lifting->getRawOriginal('draft_version')
+                    && array_diff(array_keys($lifting->getDirty()), ['status', 'revision', 'draft_version']) === [];
+
+                if (! $isOpeningRevision || ! $lifting->events()->where('revision', $persistedRevision)->where('event', 'changes_requested')->exists()) {
+                    throw ValidationException::withMessages([
+                        'status' => 'Sólo puede abrirse una nueva revisión después de una devolución registrada.',
+                    ]);
+                }
+            } else {
                 throw ValidationException::withMessages([
-                    'status' => 'La única transición disponible en esta etapa es enviar el borrador a revisión.',
+                    'inventory_lifting' => 'Un levantamiento aprobado es inmutable.',
                 ]);
             }
 

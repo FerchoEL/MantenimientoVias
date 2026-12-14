@@ -366,7 +366,12 @@ class InventoryLiftingCapture
         Collection $materials,
         bool $includeSnapshots = false,
     ): void {
-        $lifting->lines()->lockForUpdate()->get()->each->delete();
+        $lifting->lines()
+            ->where('revision', $lifting->revision)
+            ->lockForUpdate()
+            ->get()
+            ->each
+            ->delete();
 
         foreach ($lines as $lineData) {
             $line = new InventoryLiftingLine([

@@ -26,27 +26,36 @@ class InventoryLiftingEvent extends Model
             Validator::make($event->getAttributes(), [
                 'inventory_lifting_id' => ['required', 'integer', 'exists:inventory_liftings,id'],
                 'revision' => ['required', 'integer', 'min:1'],
-                'event' => ['required', 'in:submitted'],
+                'event' => ['required', 'in:submitted,changes_requested,approved,revision_opened'],
                 'actor_id' => ['required', 'integer', 'exists:users,id'],
                 'comment' => ['nullable', 'string'],
             ])->validate();
 
             $lifting = $event->lifting()->firstOrFail();
-            $hasSnapshotLines = $lifting->lines()
-                ->where('revision', $event->revision)
-                ->whereNotNull('material_code_snapshot')
-                ->whereNotNull('material_name_snapshot')
-                ->whereNotNull('material_type_snapshot')
-                ->whereNotNull('material_group_name_snapshot')
-                ->whereNotNull('unit_name_snapshot')
-                ->whereNotNull('unit_symbol_snapshot')
-                ->exists();
+            $eventIsValid = match ($event->event) {
+                'submitted' => $lifting->status === InventoryLiftingStatus::Draft
+                    && $lifting->revision === (int) $event->revision
+                    && self::revisionHasSnapshots($lifting, (int) $event->revision),
+                'changes_requested', 'approved' => $lifting->status === InventoryLiftingStatus::Submitted
+                    && $lifting->revision === (int) $event->revision
+                    && $lifting->events()->where('revision', $event->revision)->where('event', 'submitted')->exists(),
+                'revision_opened' => $lifting->status === InventoryLiftingStatus::Draft
+                    && $lifting->revision === (int) $event->revision
+                    && (int) $event->revision > 1
+                    && $lifting->events()->where('revision', (int) $event->revision - 1)->where('event', 'changes_requested')->exists()
+                    && self::revisionHasSnapshots($lifting, (int) $event->revision),
+                default => false,
+            };
 
-            if ($lifting->status !== InventoryLiftingStatus::Draft
-                || $lifting->revision !== (int) $event->revision
-                || ! $hasSnapshotLines) {
+            if (! $eventIsValid) {
                 throw ValidationException::withMessages([
-                    'inventory_lifting_event' => 'Sólo se puede registrar el envío de una revisión borrador congelada.',
+                    'inventory_lifting_event' => 'El evento no corresponde al estado y revisión actuales del levantamiento.',
+                ]);
+            }
+
+            if ($event->event === 'changes_requested' && trim((string) $event->comment) === '') {
+                throw ValidationException::withMessages([
+                    'comment' => 'El motivo de devolución es obligatorio.',
                 ]);
             }
         });
@@ -66,6 +75,19 @@ class InventoryLiftingEvent extends Model
     public function actor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'actor_id');
+    }
+
+    private static function revisionHasSnapshots(InventoryLifting $lifting, int $revision): bool
+    {
+        return $lifting->lines()
+            ->where('revision', $revision)
+            ->whereNotNull('material_code_snapshot')
+            ->whereNotNull('material_name_snapshot')
+            ->whereNotNull('material_type_snapshot')
+            ->whereNotNull('material_group_name_snapshot')
+            ->whereNotNull('unit_name_snapshot')
+            ->whereNotNull('unit_symbol_snapshot')
+            ->exists();
     }
 
     protected function casts(): array

@@ -4,14 +4,15 @@ namespace App\Filament\Supervisor\Resources\MaintenanceServices\Pages;
 
 use App\Filament\Supervisor\Resources\MaintenanceServices\MaintenanceServiceResource;
 use App\InventoryLiftingCapture;
+use App\InventoryLiftingReview;
 use App\InventoryLiftingStatus;
 use App\Models\InventoryLifting;
+use App\Models\InventoryLiftingEvent;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\User;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
-use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -46,6 +47,12 @@ class ManageInventoryLifting extends Page
 
     #[Locked]
     public ?string $liftingStatus = null;
+
+    #[Locked]
+    public ?int $editingLineIndex = null;
+
+    /** @var array{quantity: string, observations: ?string} */
+    public array $editCountData = ['quantity' => '', 'observations' => null];
 
     public function mount(int|string $record): void
     {
@@ -84,35 +91,6 @@ class ManageInventoryLifting extends Page
                             ->columnSpanFull(),
                     ])
                     ->columns(2),
-                Section::make('Materiales encontrados')
-                    ->description('Capture únicamente los materiales observados físicamente. La cantidad cero es válida; una línea omitida no se considera cero.')
-                    ->schema([
-                        Repeater::make('lines')
-                            ->label('Materiales')
-                            ->schema([
-                                Select::make('material_id')
-                                    ->label('Material del catálogo')
-                                    ->searchable()
-                                    ->required()
-                                    ->searchPrompt('Busque por código KP o descripción')
-                                    ->getSearchResultsUsing(fn (string $search): array => $this->searchMaterials($search))
-                                    ->getOptionLabelUsing(fn (mixed $value): ?string => $this->materialOptionLabel($value)),
-                                TextInput::make('quantity')
-                                    ->label('Cantidad física')
-                                    ->required()
-                                    ->extraInputAttributes([
-                                        'inputmode' => 'decimal',
-                                        'pattern' => '[0-9]+([.][0-9]{1,3})?',
-                                    ]),
-                                Textarea::make('observations')
-                                    ->label('Observación de la línea')
-                                    ->rows(2),
-                            ])
-                            ->columns(1)
-                            ->addActionLabel('Agregar material')
-                            ->reorderable(false)
-                            ->columnSpanFull(),
-                    ]),
             ])
             ->statePath('data');
     }
@@ -121,6 +99,31 @@ class ManageInventoryLifting extends Page
     protected function getHeaderActions(): array
     {
         return [
+            Action::make('addCount')
+                ->label('Agregar conteo')
+                ->icon(Heroicon::OutlinedPlus)
+                ->color('primary')
+                ->schema([
+                    Select::make('material_id')
+                        ->label('Material')
+                        ->searchable()
+                        ->required()
+                        ->searchPrompt('Busque por código KP o descripción')
+                        ->getSearchResultsUsing(fn (string $search): array => $this->searchMaterials($search))
+                        ->getOptionLabelUsing(fn (mixed $value): ?string => $this->materialOptionLabel($value)),
+                    TextInput::make('quantity')
+                        ->label('Cantidad física')
+                        ->required()
+                        ->extraInputAttributes([
+                            'inputmode' => 'decimal',
+                            'pattern' => '[0-9]+([.][0-9]{1,3})?',
+                        ]),
+                    Textarea::make('observations')
+                        ->label('Observación del conteo')
+                        ->rows(2),
+                ])
+                ->visible(fn (): bool => $this->isEditableState())
+                ->action(fn (array $data): mixed => $this->addCountToDraft($data)),
             Action::make('submitForReview')
                 ->label('Enviar a revisión')
                 ->icon(Heroicon::OutlinedPaperAirplane)
@@ -130,6 +133,11 @@ class ManageInventoryLifting extends Page
                 ->modalSubmitActionLabel('Enviar a revisión')
                 ->visible(fn (): bool => $this->liftingStatus === InventoryLiftingStatus::Draft->value)
                 ->action(fn (): mixed => $this->submitForReview()),
+            Action::make('openCorrections')
+                ->label('Iniciar correcciones')
+                ->icon(Heroicon::OutlinedArrowPath)
+                ->visible(fn (): bool => $this->liftingStatus === InventoryLiftingStatus::ChangesRequested->value)
+                ->action(fn (): mixed => $this->openCorrections()),
         ];
     }
 
@@ -148,7 +156,7 @@ class ManageInventoryLifting extends Page
 
     public function saveDraft(): void
     {
-        $data = $this->form->getState();
+        $data = $this->formPayload();
         $lifting = $this->capture()->saveDraft(
             $this->currentUser(),
             (int) $this->getRecord()->getKey(),
@@ -164,7 +172,7 @@ class ManageInventoryLifting extends Page
 
     public function submitForReview(): void
     {
-        $data = $this->form->getState();
+        $data = $this->formPayload();
         $lifting = $this->capture()->submit(
             $this->currentUser(),
             (int) $this->getRecord()->getKey(),
@@ -178,10 +186,77 @@ class ManageInventoryLifting extends Page
         $this->notifyDraftSaved($data['lines'], $lifting, 'Levantamiento enviado a revisión');
     }
 
-    /** @return array{service: MaintenanceService, lifting: ?InventoryLifting} */
+    public function openCorrections(): void
+    {
+        $lifting = app(InventoryLiftingReview::class)->openCorrections(
+            $this->currentUser(),
+            (int) $this->getRecord()->getKey(),
+            $this->requiredLiftingId(),
+            $this->revision,
+            $this->draftVersion,
+        );
+
+        $this->fillFromLifting($lifting);
+        Notification::make()->title("Se abrió la revisión {$lifting->revision} para correcciones.")->success()->send();
+    }
+
+    public function beginEditingCount(int $index): void
+    {
+        $this->assertCurrentDraftIsEditable();
+        $lines = array_values($this->data['lines'] ?? []);
+
+        abort_unless(array_key_exists($index, $lines), 404);
+
+        $this->editingLineIndex = $index;
+        $this->editCountData = [
+            'quantity' => (string) $lines[$index]['quantity'],
+            'observations' => $lines[$index]['observations'] ?? null,
+        ];
+    }
+
+    public function cancelEditingCount(): void
+    {
+        $this->editingLineIndex = null;
+        $this->editCountData = ['quantity' => '', 'observations' => null];
+    }
+
+    public function saveEditedCount(): void
+    {
+        $this->assertCurrentDraftIsEditable();
+        abort_if($this->editingLineIndex === null, 404);
+
+        $submittedLines = array_values($this->data['lines'] ?? []);
+        abort_unless(array_key_exists($this->editingLineIndex, $submittedLines), 404);
+
+        $submittedLines[$this->editingLineIndex]['quantity'] = $this->editCountData['quantity'];
+        $submittedLines[$this->editingLineIndex]['observations'] = $this->editCountData['observations'];
+        $this->saveLines($submittedLines, 'Cantidad actualizada');
+        $this->cancelEditingCount();
+    }
+
+    public function removeCount(int $index): void
+    {
+        $this->assertCurrentDraftIsEditable();
+        $submittedLines = array_values($this->data['lines'] ?? []);
+        abort_unless(array_key_exists($index, $submittedLines), 404);
+
+        unset($submittedLines[$index]);
+        $this->saveLines(array_values($submittedLines), 'Material eliminado del borrador');
+        $this->cancelEditingCount();
+    }
+
+    /** @return array{service: MaintenanceService, lifting: ?InventoryLifting, returnEvent: ?InventoryLiftingEvent, materialsById: array<int, Material>} */
     protected function getViewData(): array
     {
-        return $this->capture()->show($this->currentUser(), (int) $this->getRecord()->getKey());
+        $state = $this->capture()->show($this->currentUser(), (int) $this->getRecord()->getKey());
+        $lifting = $state['lifting'];
+        $state['returnEvent'] = $lifting?->events->first(fn ($event): bool => $event->revision === $lifting->revision && $event->event === 'changes_requested');
+        $materialIds = collect($this->data['lines'] ?? [])->pluck('material_id')->filter()->unique()->all();
+        $state['materialsById'] = $materialIds === []
+            ? []
+            : Material::query()->with(['materialGroup', 'unit'])->whereKey($materialIds)->get()->keyBy(fn (Material $material): int => (int) $material->getKey())->all();
+
+        return $state;
     }
 
     private function refreshFromDomain(): void
@@ -317,5 +392,67 @@ class ManageInventoryLifting extends Page
     private function capture(): InventoryLiftingCapture
     {
         return app(InventoryLiftingCapture::class);
+    }
+
+    /** @param array<string, mixed> $count */
+    private function addCountToDraft(array $count): void
+    {
+        abort_unless($this->isEditableState(), 403);
+
+        if ($this->liftingId === null) {
+            $this->createDraft();
+        }
+
+        $submittedLines = array_values($this->data['lines'] ?? []);
+        $submittedLines[] = [
+            'material_id' => $count['material_id'] ?? null,
+            'quantity' => $count['quantity'] ?? null,
+            'observations' => $count['observations'] ?? null,
+        ];
+
+        $this->saveLines($submittedLines, 'Conteo agregado');
+    }
+
+    /** @param array<int, array<string, mixed>> $submittedLines */
+    private function saveLines(array $submittedLines, string $title): void
+    {
+        $data = $this->formPayload();
+        $data['lines'] = $submittedLines;
+        $lifting = $this->capture()->saveDraft(
+            $this->currentUser(),
+            (int) $this->getRecord()->getKey(),
+            $this->requiredLiftingId(),
+            $this->revision,
+            $this->draftVersion,
+            $data,
+        );
+
+        $this->fillFromLifting($lifting);
+        $this->notifyDraftSaved($submittedLines, $lifting, $title);
+    }
+
+    /** @return array{counted_at: string, observations: ?string, lines: array<int, array<string, mixed>>} */
+    private function formPayload(): array
+    {
+        $formData = $this->form->getState();
+
+        return [
+            'counted_at' => $formData['counted_at'] ?? now()->toDateString(),
+            'observations' => $formData['observations'] ?? null,
+            'lines' => array_values($this->data['lines'] ?? []),
+        ];
+    }
+
+    private function isEditableState(): bool
+    {
+        return $this->liftingId === null || $this->liftingStatus === InventoryLiftingStatus::Draft->value;
+    }
+
+    private function assertCurrentDraftIsEditable(): void
+    {
+        abort_unless($this->liftingId !== null && $this->liftingStatus === InventoryLiftingStatus::Draft->value, 403);
+        $lifting = $this->capture()->show($this->currentUser(), (int) $this->getRecord()->getKey())['lifting'];
+
+        abort_unless($lifting?->getKey() === $this->liftingId && $lifting->status === InventoryLiftingStatus::Draft, 403);
     }
 }

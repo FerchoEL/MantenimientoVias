@@ -1288,6 +1288,30 @@ Material. Las observaciones no vacías se conservan en orden de captura, unidas
 por salto de línea dentro de la observación consolidada; no se infieren ni crean
 ubicaciones. La restricción única existente permanece vigente.
 
+### MV-064-B — revisión, devolución y aprobación — 2026-12-11
+
+El flujo usa los estados `draft → submitted → approved` y
+`submitted → changes_requested → draft` con incremento de revisión. Cada envío,
+devolución, reapertura y aprobación registra un evento inmutable por actor y fecha;
+`revision_opened` identifica el actor que inició la revisión siguiente. La
+restricción única `(inventory_lifting_id, revision, event)` es suficiente: no se
+modifica el esquema ni se crea migración.
+
+`InventoryLiftingReview` es la frontera para consultar, devolver, reabrir y
+aprobar. Revalida rol, permiso y Policy del Servicio en servidor, bloquea Servicio
+y levantamiento dentro de una transacción y exige la revisión vigente. Sólo
+Administrador y Jefe de supervisores reciben `maintenance.inventory.lifting.review`,
+`maintenance.inventory.lifting.request-changes` y
+`maintenance.inventory.lifting.approve`; Supervisor conserva exclusivamente su
+permiso de captura. La devolución requiere motivo no vacío. La revisión enviada
+permanece congelada; se copian sus cantidades y snapshots a una revisión nueva,
+que el Supervisor edita y reenvía con el mecanismo de concurrencia ya existente.
+
+La aprobación valida líneas y snapshots completos y cambia el estado sin crear
+movimientos, saldos, habilitaciones ni snapshots de Periodo. La materialización
+contable continúa reservada para MV-064-C. Las pruebas SQLite no sustituyen una
+comprobación de bloqueos concurrentes sobre MariaDB aislada.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

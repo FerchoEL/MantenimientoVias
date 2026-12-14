@@ -37,9 +37,9 @@ class CatalogAuthorizationAndResourcesTest extends DatabaseTestCase
         $jefe = Role::findByName('Jefe de supervisores', 'web');
         $supervisor = Role::findByName('Supervisor', 'web');
 
-        $this->assertSame(51, Permission::count());
-        $this->assertCount(50, $administrator->permissions);
-        $this->assertCount(46, $jefe->permissions);
+        $this->assertSame(54, Permission::count());
+        $this->assertCount(53, $administrator->permissions);
+        $this->assertCount(49, $jefe->permissions);
         $this->assertCount(21, $supervisor->permissions);
         $this->assertFalse($administrator->hasPermissionTo('maintenance.inventory.lifting.capture'));
         $this->assertFalse($jefe->hasPermissionTo('maintenance.inventory.lifting.capture'));
@@ -47,6 +47,21 @@ class CatalogAuthorizationAndResourcesTest extends DatabaseTestCase
         $this->assertTrue($administrator->hasPermissionTo('maintenance.plant.manage'));
         $this->assertTrue($administrator->hasPermissionTo('maintenance.track.manage'));
         $this->assertTrue($administrator->hasPermissionTo('maintenance.material-group.update'));
+        $this->assertTrue($administrator->hasAllPermissions([
+            'maintenance.inventory.lifting.review',
+            'maintenance.inventory.lifting.request-changes',
+            'maintenance.inventory.lifting.approve',
+        ]));
+        $this->assertTrue($jefe->hasAllPermissions([
+            'maintenance.inventory.lifting.review',
+            'maintenance.inventory.lifting.request-changes',
+            'maintenance.inventory.lifting.approve',
+        ]));
+        $this->assertFalse($supervisor->hasAnyPermission([
+            'maintenance.inventory.lifting.review',
+            'maintenance.inventory.lifting.request-changes',
+            'maintenance.inventory.lifting.approve',
+        ]));
         $this->assertTrue($jefe->hasPermissionTo('maintenance.track-switch.view'));
         $this->assertTrue($jefe->hasPermissionTo('maintenance.material.view'));
         $this->assertTrue($jefe->hasPermissionTo('maintenance.material-group.view'));

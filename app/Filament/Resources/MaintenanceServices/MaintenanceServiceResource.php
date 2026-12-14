@@ -5,6 +5,7 @@ namespace App\Filament\Resources\MaintenanceServices;
 use App\Filament\Resources\MaintenanceServices\Pages\CreateMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
+use App\Filament\Resources\MaintenanceServices\Pages\ReviewInventoryLifting;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\FindingsRelationManager;
@@ -12,6 +13,7 @@ use App\Filament\Resources\MaintenanceServices\RelationManagers\SupervisorAssign
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Resources\MaintenanceServices\Schemas\MaintenanceServiceForm;
 use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
+use App\InventoryLiftingReview;
 use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceService;
 use BackedEnum;
@@ -164,6 +166,16 @@ class MaintenanceServiceResource extends Resource
             ->url(fn (MaintenanceService $record): string => route('maintenance-services.work-program.history-pdf', $record));
     }
 
+    public static function inventoryLiftingReviewAction(): Action
+    {
+        return Action::make('inventoryLiftingReview')
+            ->label('Inventario inicial')
+            ->icon(Heroicon::OutlinedClipboardDocumentCheck)
+            ->visible(fn (): bool => (auth()->user()?->hasRole(['Administrador', 'Jefe de supervisores'], 'web') ?? false)
+                && (auth()->user()?->can(InventoryLiftingReview::REVIEW_PERMISSION) ?? false))
+            ->url(fn (MaintenanceService $record): string => static::getUrl('inventory-lifting', ['record' => $record]));
+    }
+
     private static function transition(MaintenanceService $record, MaintenanceServiceStatus $target): void
     {
         try {
@@ -195,6 +207,7 @@ class MaintenanceServiceResource extends Resource
             'index' => ListMaintenanceServices::route('/'),
             'create' => CreateMaintenanceService::route('/create'),
             'view' => ViewMaintenanceService::route('/{record}'),
+            'inventory-lifting' => ReviewInventoryLifting::route('/{record}/inventario-inicial'),
             'edit' => EditMaintenanceService::route('/{record}/edit'),
         ];
     }

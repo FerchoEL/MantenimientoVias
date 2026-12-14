@@ -2687,3 +2687,29 @@ aprobaron 14 pruebas y 88 aserciones. La suite completa aprobó 628 pruebas: 618
 aprobadas, 10 omitidas y ninguna fallida (3,560 aserciones; código de salida 0).
 Pint y `git diff --check` aprobaron. No se ejecutaron migraciones, seeders ni
 escrituras en MariaDB operativa.
+
+### MV-064-B — revisión, devolución y aprobación del levantamiento — 2026-12-11
+
+Implementada la consulta administrativa por Servicio en `/admin`, las acciones
+de devolución/aprobación y la reapertura de una revisión editable para el
+Supervisor asignado. Se agregaron tres permisos de revisión a Administrador y
+Jefe de supervisores; no se conceden al Supervisor. Los eventos conservan actor,
+fecha, revisión y motivo; las revisiones enviadas y aprobadas se mantienen
+inmutables. El reenvío usa una nueva revisión y conserva snapshots anteriores.
+La aprobación no crea movimientos, saldos, habilitaciones ni Periodos. No se
+modificó el esquema ni se creó migración; MV-064-C permanece pendiente.
+
+Pruebas dirigidas: `--filter=InventoryLifting`, 22 aprobadas y 151 aserciones;
+`CatalogAuthorizationAndResourcesTest`, 24 aprobadas y 253 aserciones;
+`TrackCatalogAuthorizationAndResourcesTest`, 17 aprobadas y 171 aserciones.
+Suite completa SQLite aislada: 636 pruebas, 626 aprobadas, 10 omitidas, 0
+fallidas y 3,629 aserciones (código 0). Las omisiones corresponden a siete
+pruebas de concurrencia Periodo y dos comprobaciones de esquema/DECIMAL que
+requieren MariaDB aislada, más una prueba WebP no disponible en GD. No se
+provisionó MariaDB aislada; por ello locks y concurrencia de esta revisión no
+quedan validados por motor real. Pint y `git diff --check` aprobaron.
+
+La lectura solicitada de `php artisan migrate:status --database=mariadb` no pudo
+conectarse (`Operation not permitted`); no se ejecutaron migraciones, seeders ni
+escrituras sobre la base operativa. Pendiente de validación manual de los paneles
+y de comprobación MariaDB aislada antes de producción. MV-064-C no se inició.

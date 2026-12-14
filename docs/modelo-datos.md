@@ -841,5 +841,19 @@ persistido y rechaza exceder `DECIMAL(14,3)`; la unicidad física no se elimina.
 El Servicio no duplica Planta. Los modelos relacionan el levantamiento con
 Servicio, líneas con Material y eventos con Usuario. Captura usa materiales
 globales activos sin requerir `plant_materials`; guardar o enviar no crea ni
-modifica habilitaciones, saldos, movimientos o Periodos. Revisión/aprobación,
-devolución y materialización quedan fuera de MV-064-A.
+modifica habilitaciones, saldos, movimientos o Periodos.
+
+### MV-064-B — revisión versionada del levantamiento
+
+Sin cambios físicos de esquema, `inventory_lifting_events` conserva por revisión
+los eventos `submitted`, `changes_requested`, `revision_opened` y `approved`, con
+actor, fecha y comentario cuando corresponde. La unicidad existente por
+levantamiento/revisión/evento permite repetir el mismo tipo en otra revisión. Una
+devolución no altera las líneas enviadas; la nueva revisión copia cantidades,
+observaciones y snapshots, y el guardado reemplaza exclusivamente las líneas de
+esa revisión editable. Las anteriores permanecen inmutables.
+
+El estado `approved` congela el encabezado y sus líneas. El flujo de aprobación
+no inserta en `inventory_movements` o `service_material_balances`, no habilita
+materiales en la Planta y no crea snapshots de Periodo. La futura materialización
+inicial sigue pendiente de MV-064-C.

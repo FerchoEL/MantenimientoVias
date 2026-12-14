@@ -50,6 +50,7 @@ class MaintenanceServicesTable
                     ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])), MaintenanceServiceResource::workProgramAction()]
                 : [Action::make('view')->label('Consultar Servicio')
                     ->url(fn (MaintenanceService $record): string => MaintenanceServiceResource::getUrl('view', ['record' => $record])),
+                    MaintenanceServiceResource::inventoryLiftingReviewAction(),
                     MaintenanceServiceResource::workProgramAction(),
                     EditAction::make()->label('Editar Servicio')],
             $isOperationalSupervisor ? [] : MaintenanceServiceResource::statusActions(),

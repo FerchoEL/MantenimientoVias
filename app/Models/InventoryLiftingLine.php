@@ -48,7 +48,9 @@ class InventoryLiftingLine extends Model
         });
 
         static::deleting(function (self $line): void {
-            if ($line->lifting()->firstOrFail()->status !== InventoryLiftingStatus::Draft) {
+            $lifting = $line->lifting()->firstOrFail();
+
+            if ($lifting->status !== InventoryLiftingStatus::Draft || (int) $line->revision !== $lifting->revision) {
                 throw ValidationException::withMessages([
                     'inventory_lifting_line' => 'No se pueden eliminar líneas de una revisión enviada.',
                 ]);

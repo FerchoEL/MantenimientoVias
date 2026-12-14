@@ -55,6 +55,19 @@ exactos compatibles con `DECIMAL(14,3)`. El permiso
 movimientos y ajustes no sustituyen este permiso. No se materializan saldos ni
 movimientos en esta etapa.
 
+### MV-064-B — revisión y aprobación administrativa
+
+Desde el detalle de cada Servicio en `/admin`, Administrador y Jefe de
+supervisores consultan snapshots enviados, trazabilidad y estado; la pantalla no
+edita cantidades. `InventoryLiftingReview` concentra la autorización y las
+operaciones transaccionales. Solicitar correcciones registra motivo y actor,
+mantiene congelada la revisión y permite al Supervisor asignado abrir una nueva
+versión que copia las líneas anteriores. La acción de aprobación congela la
+revisión vigente y registra el evento correspondiente. El modelo de eventos no
+necesitó cambios de esquema: su clave única ya distingue cada tipo por revisión.
+La aprobación no materializa saldos, movimientos, habilitaciones ni Periodos; eso
+permanece en MV-064-C.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 
