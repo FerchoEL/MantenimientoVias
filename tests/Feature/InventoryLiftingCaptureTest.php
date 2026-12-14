@@ -350,7 +350,8 @@ class InventoryLiftingCaptureTest extends DatabaseTestCase
 
         Livewire::test(ManageInventoryLifting::class, ['record' => $this->service->getKey()])
             ->assertSee('Guardar borrador')
-            ->assertSee('Materiales encontrados');
+            ->assertSee('Materiales capturados')
+            ->assertActionVisible('addCount');
     }
 
     public function test_page_creates_and_saves_a_draft_through_the_domain_service(): void
@@ -452,6 +453,75 @@ class InventoryLiftingCaptureTest extends DatabaseTestCase
         $this->assertDatabaseCount('service_material_balances', 0);
         $this->assertDatabaseCount('plant_materials', 0);
         $this->assertDatabaseCount('maintenance_periods', 0);
+    }
+
+    public function test_compact_count_actions_consolidate_edit_remove_submit_and_lock_the_reviewed_screen(): void
+    {
+        $this->actingAs($this->supervisor, 'web');
+        $materials = collect([
+            Material::factory()->create(['code' => 'KP-UX-01', 'name' => 'Material UX uno']),
+            Material::factory()->create(['code' => 'KP-UX-02', 'name' => 'Material UX dos']),
+        ]);
+
+        $component = Livewire::test(ManageInventoryLifting::class, ['record' => $this->service->getKey()])
+            ->set('data.counted_at', '2026-12-10')
+            ->callAction('addCount', [
+                'material_id' => (string) $materials[0]->getKey(),
+                'quantity' => '105.000',
+                'observations' => 'Primer conteo',
+            ])
+            ->assertHasNoErrors()
+            ->callAction('addCount', [
+                'material_id' => (string) $materials[0]->getKey(),
+                'quantity' => '10.000',
+                'observations' => 'Segundo conteo',
+            ])
+            ->assertHasNoErrors()
+            ->callAction('addCount', [
+                'material_id' => (string) $materials[1]->getKey(),
+                'quantity' => '2.500',
+                'observations' => null,
+            ])
+            ->assertHasNoErrors();
+
+        $this->assertSame([
+            'KP-UX-01' => '115.000',
+            'KP-UX-02' => '2.500',
+        ], $this->quantitiesFromComponent($component));
+
+        $component
+            ->call('beginEditingCount', 0)
+            ->set('editCountData.quantity', '110.000')
+            ->set('editCountData.observations', 'Cantidad ajustada')
+            ->call('saveEditedCount')
+            ->assertHasNoErrors()
+            ->call('removeCount', 1)
+            ->assertHasNoErrors();
+
+        $lifting = $this->service->inventoryLifting()->firstOrFail();
+        $this->assertSame([
+            'KP-UX-01' => '110.000',
+        ], $this->quantitiesByMaterialCode($lifting->lines));
+        $this->assertSame('Cantidad ajustada', $lifting->lines->first()->observations);
+
+        $reloaded = Livewire::test(ManageInventoryLifting::class, ['record' => $this->service->getKey()])
+            ->assertHasNoErrors()
+            ->assertSee('110.000')
+            ->assertSee('Cantidad ajustada');
+
+        $reloaded->callAction('submitForReview')->assertHasNoErrors();
+
+        Livewire::test(ManageInventoryLifting::class, ['record' => $this->service->getKey()])
+            ->assertHasNoErrors()
+            ->assertActionHidden('addCount')
+            ->assertActionHidden('submitForReview')
+            ->assertDontSee('Eliminar')
+            ->assertDontSee('Editar')
+            ->assertSee('modo de consulta');
+
+        $this->assertSame(InventoryLiftingStatus::Submitted, $lifting->fresh()->status);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertDatabaseCount('service_material_balances', 0);
     }
 
     public function test_livewire_page_rejects_a_stale_draft_without_overwriting_newer_lines(): void
