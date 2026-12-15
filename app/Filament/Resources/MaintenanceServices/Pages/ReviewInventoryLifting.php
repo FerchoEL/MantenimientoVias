@@ -3,9 +3,11 @@
 namespace App\Filament\Resources\MaintenanceServices\Pages;
 
 use App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource;
+use App\InventoryInitialMaterialization;
 use App\InventoryLiftingReview;
 use App\InventoryLiftingStatus;
 use App\Models\InventoryLifting;
+use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -94,10 +96,27 @@ class ReviewInventoryLifting extends ViewRecord
                     $this->reviewRevision = $lifting->revision;
                     Notification::make()->title('Inventario inicial aprobado.')->success()->send();
                 }),
+            Action::make('materialize')
+                ->label('Aplicar inventario inicial')
+                ->icon(Heroicon::OutlinedArchiveBoxArrowDown)
+                ->color('primary')
+                ->requiresConfirmation()
+                ->modalHeading('Aplicar inventario inicial aprobado')
+                ->modalDescription(fn (): string => $this->materializationStatus()['message'])
+                ->visible(fn (): bool => $this->materializationStatus()['state'] === 'pending'
+                    && $this->currentUser()->can(InventoryInitialMaterialization::PERMISSION))
+                ->action(function (): void {
+                    $result = app(InventoryInitialMaterialization::class)->materialize(
+                        $this->currentUser(),
+                        (int) $this->getRecord()->getKey(),
+                    );
+
+                    Notification::make()->title($result['message'])->success()->send();
+                }),
         ];
     }
 
-    /** @return array{service: MaintenanceService, lifting: ?InventoryLifting, previousRevision: ?int, comparisonLines: array<int, array<string, string>>} */
+    /** @return array{service: MaintenanceService, lifting: ?InventoryLifting, previousRevision: ?int, comparisonLines: array<int, array<string, string>>, materialization: array<string, mixed>} */
     protected function getViewData(): array
     {
         $state = $this->review()->show($this->currentUser(), (int) $this->getRecord()->getKey());
@@ -106,6 +125,9 @@ class ReviewInventoryLifting extends ViewRecord
         $state['comparisonLines'] = $state['previousRevision'] === null
             ? []
             : $this->compareRevisions($lifting, $state['previousRevision']);
+        $state['materialization'] = $lifting?->status === InventoryLiftingStatus::Approved
+            ? $this->materializationStatus()
+            : ['state' => 'unavailable', 'message' => 'El levantamiento debe estar aprobado antes de aplicarse.', 'period' => null, 'lines' => []];
 
         return $state;
     }
@@ -170,5 +192,14 @@ class ReviewInventoryLifting extends ViewRecord
     private function review(): InventoryLiftingReview
     {
         return app(InventoryLiftingReview::class);
+    }
+
+    /** @return array{state: string, message: string, period: ?MaintenancePeriod, lines: array<int, array<string, mixed>>} */
+    private function materializationStatus(): array
+    {
+        return app(InventoryInitialMaterialization::class)->status(
+            $this->currentUser(),
+            (int) $this->getRecord()->getKey(),
+        );
     }
 }

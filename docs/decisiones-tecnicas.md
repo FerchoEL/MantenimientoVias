@@ -1312,6 +1312,32 @@ movimientos, saldos, habilitaciones ni snapshots de Periodo. La materialización
 contable continúa reservada para MV-064-C. Las pruebas SQLite no sustituyen una
 comprobación de bloqueos concurrentes sobre MariaDB aislada.
 
+### MV-064-C — materialización idempotente del inventario inicial — 2026-12-14
+
+La aprobación y la aplicación contable son acciones separadas. Se agrega el
+permiso `maintenance.inventory.lifting.materialize`, exclusivo de Administrador
+y Jefe de supervisores; aprobar no concede implícitamente permiso de escritura
+contable. La acción vive en la página administrativa existente y reautoriza actor,
+permiso y Policy del Servicio en el servidor.
+
+Se añade `inventory_movements.inventory_lifting_line_id` nullable, FK restrictiva
+a `inventory_lifting_lines` y unique. Cada movimiento `initial` debe vincular una
+línea de la revisión vigente aprobada, del mismo Servicio y Material y con la
+misma cantidad. La clave física hace durable la unicidad por línea sin afectar
+movimientos históricos; los demás tipos no llevan esa referencia. La operación
+selecciona el primer Periodo del Servicio, exige que esté abierto y comience con
+el Servicio; no crea cortes. Inserta un balance
+inicial en cero, un movimiento por línea y el saldo final exacto `DECIMAL(14,3)`
+en una transacción con locks. N/R conservan identidades de Material distintas y
+el saldo es siempre por Servicio/Material.
+
+La repetición devuelve el estado aplicado sin duplicar; cualquier balance o
+movimiento preexistente incompatible bloquea el lote sin sobrescribir datos. La
+integridad de Servicio, revisión y cantidades también se valida en la aplicación:
+no equivale a una FK compuesta, por lo que consumidores futuros deben usar esta
+frontera transaccional y no asumir que Eloquent sustituye restricciones físicas
+de MariaDB. La concurrencia MariaDB aislada y la validación manual quedan pendientes.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

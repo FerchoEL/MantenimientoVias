@@ -33,8 +33,9 @@ Material y `inventory_movements` por Periodo, con FKs restrictivas, cantidades
 DECIMAL(14,3), actor, tiempo efectivo y registro, y tipo enumerado en PHP. El
 modelo conserva movimientos inmutables y valida coherencia de Servicio y efecto
 aritmético; no implementa aún operaciones ni modifica balances al capturar.
-La FK al renglón de levantamiento queda para MV-064. La validación de coherencia
-entre Servicios es de aplicación, no una restricción compuesta de base de datos.
+La FK al renglón de levantamiento, diferida en MV-063, se agregó mediante la
+migración incremental de MV-064-C. La validación de coherencia entre Servicios
+es de aplicación, no una restricción compuesta de base de datos.
 
 ### MV-064-A — captura del levantamiento inicial
 
@@ -67,6 +68,25 @@ revisión vigente y registra el evento correspondiente. El modelo de eventos no
 necesitó cambios de esquema: su clave única ya distingue cada tipo por revisión.
 La aprobación no materializa saldos, movimientos, habilitaciones ni Periodos; eso
 permanece en MV-064-C.
+
+### MV-064-C — materialización inicial idempotente
+
+`InventoryInitialMaterialization` es la frontera de escritura desde la revisión
+administrativa existente del Servicio. Reautoriza Administrador o Jefe de
+supervisores, el permiso específico `maintenance.inventory.lifting.materialize`
+y la Policy `view` del Servicio. Bloquea Servicio, levantamiento, revisión
+vigente, líneas, Periodo y saldos en una transacción; no utiliza la apertura
+automática de Periodos. Sólo acepta el primer Periodo abierto, cuyo inicio
+coincide con el Servicio.
+
+La operación usa únicamente la revisión aprobada actual, crea un movimiento
+inmutable `initial` por línea y vincula el origen con FK nullable única. Actualiza
+el saldo Servicio/Material con `BigDecimal`. Repetir una aplicación completa y
+consistente no escribe; balances o movimientos preexistentes parciales o
+incompatibles se rechazan sin sobrescritura. La transacción revierte el lote ante
+cualquier fallo. La UI reutiliza la página administrativa actual y muestra estado,
+Periodo y cantidades; no añade navegación ni inventario general. La concurrencia
+física debe validarse en MariaDB aislada.
 
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.

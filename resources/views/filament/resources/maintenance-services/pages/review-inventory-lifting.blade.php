@@ -46,6 +46,37 @@
         </x-filament::section>
 
         @if ($lifting)
+            @if ($lifting->status->value === 'approved')
+                <x-filament::section>
+                    <x-slot name="heading">Aplicación al inventario del Servicio</x-slot>
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap items-center gap-3">
+                            <x-filament::badge :color="match ($materialization['state']) {'applied' => 'success', 'pending' => 'info', default => 'warning'}">
+                                {{ match ($materialization['state']) {'applied' => 'Aplicado', 'pending' => 'Pendiente', default => 'Bloqueado'} }}
+                            </x-filament::badge>
+                            <p class="text-sm text-gray-600 dark:text-gray-300">{{ $materialization['message'] }}</p>
+                        </div>
+
+                        @if ($materialization['period'])
+                            <p class="text-sm">Periodo: <span class="font-medium">{{ $materialization['period']->start_date->format('d/m/Y') }} – {{ $materialization['period']->end_date->format('d/m/Y') }}</span></p>
+                        @endif
+
+                        @if ($materialization['state'] === 'applied')
+                            <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
+                                <table class="w-full min-w-[560px] text-sm">
+                                    <thead class="bg-gray-50 dark:bg-gray-800"><tr class="text-left text-xs font-semibold uppercase tracking-wide"><th class="px-3 py-3">Código KP</th><th class="px-3 py-3">Material</th><th class="px-3 py-3 text-right">Cantidad aplicada</th><th class="px-3 py-3">Fecha</th></tr></thead>
+                                    <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
+                                        @foreach ($materialization['lines'] as $row)
+                                            <tr><td class="whitespace-nowrap px-3 py-3 font-semibold">{{ $row['line']->material_code_snapshot }}</td><td class="px-3 py-3">{{ $row['line']->material_name_snapshot }}</td><td class="whitespace-nowrap px-3 py-3 text-right font-mono tabular-nums">{{ $row['movement']?->quantity ?? $row['line']->quantity }}</td><td class="whitespace-nowrap px-3 py-3">{{ $row['movement']?->occurred_at?->format('d/m/Y') ?? $lifting->counted_at->format('d/m/Y') }}</td></tr>
+                                        @endforeach
+                                    </tbody>
+                                </table>
+                            </div>
+                        @endif
+                    </div>
+                </x-filament::section>
+            @endif
+
             @if ($currentSubmission)
                 <x-filament::section>
                     <x-slot name="heading">Revisión enviada {{ $lifting->revision }}</x-slot>

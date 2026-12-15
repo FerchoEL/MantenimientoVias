@@ -41,9 +41,9 @@ class TrackCatalogAuthorizationAndResourcesTest extends DatabaseTestCase
         $jefe = Role::findByName('Jefe de supervisores', 'web');
         $supervisor = Role::findByName('Supervisor', 'web');
 
-        $this->assertSame(54, Permission::count());
-        $this->assertCount(53, $admin->permissions);
-        $this->assertCount(49, $jefe->permissions);
+        $this->assertSame(55, Permission::count());
+        $this->assertCount(54, $admin->permissions);
+        $this->assertCount(50, $jefe->permissions);
         $this->assertCount(21, $supervisor->permissions);
         $this->assertFalse($admin->hasPermissionTo('maintenance.inventory.lifting.capture'));
         $this->assertFalse($jefe->hasPermissionTo('maintenance.inventory.lifting.capture'));
@@ -53,16 +53,19 @@ class TrackCatalogAuthorizationAndResourcesTest extends DatabaseTestCase
             'maintenance.inventory.lifting.review',
             'maintenance.inventory.lifting.request-changes',
             'maintenance.inventory.lifting.approve',
+            'maintenance.inventory.lifting.materialize',
         ]));
         $this->assertTrue($jefe->hasAllPermissions([
             'maintenance.inventory.lifting.review',
             'maintenance.inventory.lifting.request-changes',
             'maintenance.inventory.lifting.approve',
+            'maintenance.inventory.lifting.materialize',
         ]));
         $this->assertFalse($supervisor->hasAnyPermission([
             'maintenance.inventory.lifting.review',
             'maintenance.inventory.lifting.request-changes',
             'maintenance.inventory.lifting.approve',
+            'maintenance.inventory.lifting.materialize',
         ]));
         $this->assertTrue($jefe->hasPermissionTo('maintenance.track-switch.view'));
         $this->assertFalse($supervisor->hasPermissionTo('maintenance.track.view'));

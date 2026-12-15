@@ -45,6 +45,7 @@ class RolePermissionSeeder extends Seeder
             'maintenance.inventory.lifting.review',
             'maintenance.inventory.lifting.request-changes',
             'maintenance.inventory.lifting.approve',
+            'maintenance.inventory.lifting.materialize',
             'maintenance.material.view',
             'maintenance.material.create',
             'maintenance.material.update',

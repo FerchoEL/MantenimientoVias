@@ -2712,4 +2712,24 @@ quedan validados por motor real. Pint y `git diff --check` aprobaron.
 La lectura solicitada de `php artisan migrate:status --database=mariadb` no pudo
 conectarse (`Operation not permitted`); no se ejecutaron migraciones, seeders ni
 escrituras sobre la base operativa. Pendiente de validación manual de los paneles
-y de comprobación MariaDB aislada antes de producción. MV-064-C no se inició.
+y de comprobación MariaDB aislada antes de producción.
+
+### MV-064-C — materialización del inventario inicial aprobado — 2026-12-14
+
+Implementada la operación transaccional desde la revisión administrativa
+existente. El movimiento inicial conserva FK restrictiva única a su línea
+aprobada; se crea un saldo por Servicio/Material y un movimiento por línea usando
+cantidad exacta, fecha del conteo y primer Periodo del Servicio. La acción no
+abre Periodos ni sobrescribe saldos/movimientos previos. Repetir una aplicación
+completa es idempotente; estados parciales o inconsistentes se bloquean. El
+permiso `maintenance.inventory.lifting.materialize` se concede por el seeder a
+Administrador y Jefe, nunca a Supervisor.
+
+Pruebas dirigidas SQLite aislada: materialización de cuatro materiales,
+cantidades decimales y cero, revisión aprobada vigente, repetición, ausencia de
+Periodo, estados no aprobados, permisos, separación por Servicio y N/R, rollback,
+página administrativa y modelo de movimientos. Suite completa, Pint y
+`git diff --check` pendientes al cierre de implementación. No se ejecutaron
+migraciones ni seeders operativos. La consulta previa de `migrate:status` no pudo
+conectarse a MariaDB operativa; no hubo escrituras. Pendientes: suite completa,
+Pint/diff, revisión visual manual y prueba de concurrencia con MariaDB aislada.

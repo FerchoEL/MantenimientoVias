@@ -17,7 +17,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
-| MV-063: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | tablas y modelos implementados; no duplicar Planta ni Servicio derivable del Periodo; origen de levantamiento se añadirá en MV-064 |
+| MV-063/MV-064-C: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | FK nullable única desde movimiento inicial a línea aprobada; no duplicar Planta ni Servicio derivable del Periodo |
 | MV-064-A: `inventory_liftings`, `inventory_lifting_lines`, `inventory_lifting_events` | captura inicial única por Servicio, revisión y evento de envío | encabezado único por Servicio; líneas únicas por levantamiento/revisión/material; eventos únicos por levantamiento/revisión/tipo; FKs restrictivas |
 | Propuestas FIX-AUD-INVENTARIO-01: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | initial, entries, exits, adjustments, final por Periodo | snapshot canónico único; el Reporte futuro 1:1 lo consume, no replica sus líneas |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
@@ -81,6 +81,7 @@ saldo automático, inventarios por Planta ni movimientos operativos.
 | `service_material_balance_id` | Saldo Servicio/Material afectado | FK restrictiva; identifica Servicio y Material indirectamente |
 | `maintenance_period_id` | Periodo al que pertenece el evento | FK restrictiva; el modelo exige que Periodo y saldo sean del mismo Servicio |
 | `maintenance_activity_id` | Actividad relacionada, nullable | FK restrictiva cuando existe; el modelo exige el mismo Servicio del Periodo |
+| `inventory_lifting_line_id` | Línea origen de un movimiento inicial, nullable | FK restrictiva y unique; un movimiento inicial por línea aprobada; los demás tipos no informan este campo |
 | `type` | `initial`, `entry`, `exit`, `adjustment_in`, `adjustment_out` | Enum PHP y validación del modelo; no hay catálogo/tabla adicional |
 | `quantity` | Magnitud positiva del movimiento, `DECIMAL(14,3)` | Sin signo embebido; el tipo define sumar o restar |
 | `balance_before`, `balance_after` | Saldos exactos antes/después, `DECIMAL(14,3)` | El modelo valida el efecto aritmético según tipo; no se usan floats |
@@ -96,13 +97,12 @@ prueba SQLite verifica estructura y reglas del modelo, mientras la comprobación
 MariaDB dedicada está condicionada a una instancia aislada. SQLite no representa
 por sí sola la garantía unsigned de MariaDB.
 
-La correspondencia entre Servicio del saldo, Servicio del Periodo y Servicio de
-la actividad es una validación Eloquent, no una FK compuesta; escrituras SQL
-directas o Query Builder pueden eludirla. Las operaciones futuras deben además
-validar estado del Periodo, fechas, autorización, concurrencia y vigencia de
-catálogo. La tabla no incluye aún `source_lifting_line_id`: la FK se agrega en la
-migración incremental de MV-064 cuando exista la línea del levantamiento. No se
-alteran `plant_materials` ni sus habilitaciones.
+La correspondencia entre Servicio del saldo, Servicio del Periodo, Servicio de
+la actividad y Servicio/revisión/material de la línea origen es validación de
+aplicación, no una FK compuesta; escrituras SQL directas o Query Builder pueden
+eludirla. La FK de origen y su índice único son físicos. Las operaciones futuras
+deben además validar estado del Periodo, fechas, autorización, concurrencia y
+vigencia de catálogo. No se alteran `plant_materials` ni sus habilitaciones.
 
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 
@@ -857,3 +857,21 @@ El estado `approved` congela el encabezado y sus líneas. El flujo de aprobació
 no inserta en `inventory_movements` o `service_material_balances`, no habilita
 materiales en la Planta y no crea snapshots de Periodo. La futura materialización
 inicial sigue pendiente de MV-064-C.
+
+### MV-064-C — materialización del inventario inicial aprobado
+
+Cada movimiento `initial` referencia obligatoriamente una línea de la revisión
+vigente aprobada mediante `inventory_lifting_line_id`. La FK es nullable para
+conservar movimientos ordinarios y su índice único impide materializar la misma
+línea más de una vez. El saldo se identifica por `(maintenance_service_id,
+material_id)`; N/R son materiales distintos y cada Servicio conserva su propio
+saldo, sin copiar saldos entre Servicios.
+
+La aplicación usa sólo las líneas de la revisión aprobada actual, su cantidad
+exacta `DECIMAL(14,3)` y la fecha del conteo como fecha efectiva. Crea un movimiento
+por línea y actualiza el saldo dentro de una transacción. Exige el primer Periodo
+del Servicio abierto e iniciado con el Servicio;
+no crea Periodos ni sobrescribe balances/movimientos previos. Una aplicación
+completa y consistente se reconoce como ya aplicada; cualquier aplicación parcial
+o discrepancia bloquea la operación. El permiso
+`maintenance.inventory.lifting.materialize` corresponde a Administrador y Jefe.

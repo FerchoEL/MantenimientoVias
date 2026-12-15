@@ -3,6 +3,8 @@
 namespace Tests\Feature\Models;
 
 use App\InventoryMovementType;
+use App\Models\InventoryLifting;
+use App\Models\InventoryLiftingLine;
 use App\Models\InventoryMovement;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenancePeriod;
@@ -18,13 +20,14 @@ use Tests\DatabaseTestCase;
 
 class InventoryMovementTest extends DatabaseTestCase
 {
-    public function test_movement_schema_has_audit_references_without_lifting_or_update_columns(): void
+    public function test_movement_schema_has_audit_references_and_unique_nullable_lifting_line_reference(): void
     {
         $this->assertTrue(Schema::hasColumns('inventory_movements', [
             'id',
             'service_material_balance_id',
             'maintenance_period_id',
             'maintenance_activity_id',
+            'inventory_lifting_line_id',
             'type',
             'quantity',
             'balance_before',
@@ -39,6 +42,7 @@ class InventoryMovementTest extends DatabaseTestCase
         $this->assertFalse(Schema::hasColumn('inventory_movements', 'plant_id'));
         $this->assertFalse(Schema::hasColumn('inventory_movements', 'condition'));
         $this->assertSame('numeric', Schema::getColumnType('inventory_movements', 'quantity'));
+        $this->assertContains('im_lifting_line_unique', array_column(Schema::getIndexes('inventory_movements'), 'name'));
     }
 
     public function test_movement_preserves_type_exact_decimals_and_required_relations(): void
@@ -72,7 +76,9 @@ class InventoryMovementTest extends DatabaseTestCase
     public function test_movement_accepts_optional_activity_and_zero_initial_inventory(): void
     {
         [$service, $period, $balance, $actor] = $this->context();
+        $line = $this->approvedLiftingLine($service, $balance->material_id, $actor);
         $movement = $this->createMovement($balance, $period, $actor, [
+            'inventory_lifting_line_id' => $line->getKey(),
             'type' => InventoryMovementType::Initial,
             'quantity' => '0.000',
             'balance_before' => '0.000',
@@ -83,6 +89,7 @@ class InventoryMovementTest extends DatabaseTestCase
         $this->assertSame(InventoryMovementType::Initial, $movement->type);
         $this->assertSame('0.000', $movement->quantity);
         $this->assertSame(1, $service->inventoryMovements()->count());
+        $this->assertTrue($movement->initialLiftingLine->is($line));
         $this->assertSame(1, $balance->movements()->whereNull('maintenance_activity_id')->count());
         $this->assertDatabaseCount('plant_materials', 0);
     }
@@ -321,5 +328,19 @@ class InventoryMovementTest extends DatabaseTestCase
         } catch (ValidationException $exception) {
             $this->assertArrayHasKey($field, $exception->errors());
         }
+    }
+
+    private function approvedLiftingLine(MaintenanceService $service, int $materialId, User $actor): InventoryLiftingLine
+    {
+        $lifting = InventoryLifting::factory()->for($service, 'service')->create(['created_by' => $actor->getKey()]);
+        $line = InventoryLiftingLine::query()->create([
+            'inventory_lifting_id' => $lifting->getKey(),
+            'revision' => 1,
+            'material_id' => $materialId,
+            'quantity' => '0.000',
+        ]);
+        DB::table('inventory_liftings')->where('id', $lifting->getKey())->update(['status' => 'approved']);
+
+        return $line;
     }
 }

@@ -7,6 +7,7 @@ use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 
@@ -66,6 +67,11 @@ class InventoryLiftingLine extends Model
     public function material(): BelongsTo
     {
         return $this->belongsTo(Material::class);
+    }
+
+    public function initialMovement(): HasOne
+    {
+        return $this->hasOne(InventoryMovement::class, 'inventory_lifting_line_id');
     }
 
     protected function casts(): array
