@@ -1368,6 +1368,33 @@ operaciones futuras deben conservar estas validaciones y no asumir que Eloquent
 equivale a restricciones físicas de MariaDB. No se añadió migración ni se tocó
 la base operativa.
 
+### MV-066 — salidas operativas ligadas a actividad — 2026-12-15
+
+Cada salida documenta consumo real como movimiento `exit` con cantidad positiva,
+actividad obligatoria del mismo Servicio, saldo y Periodo existentes, actor y fecha
+efectiva; el tipo determina la resta. Sólo se permite asociar actividades
+`pending` o `in_progress` sin cancelación. Una actividad completada no se reabre
+ni admite una nueva salida; esta regla sigue la elegibilidad de operaciones nuevas
+del ciclo de captura de avances. Registrar material no modifica la actividad, sus
+avances, Programa ni evidencias.
+
+`InventoryExitRegistration` reutiliza `maintenance.inventory.move` y la Policy
+`operate()`, exige asignación vigente al Supervisor, infraestructura activa,
+Material global activo y habilitado por la Planta del Servicio, saldo suficiente
+y Periodo `open` existente que corresponda a la fecha. No crea Periodos, saldos ni
+habilitaciones. Movimiento y descuento son atómicos, con bloqueos de Servicio,
+actividad, catálogo, Periodo y saldo; `BigDecimal` conserva precisión exacta a tres
+decimales y las salidas no pueden dejar saldo negativo. Se comparte con MV-065 la
+verificación completa del inventario inicial mediante
+`InventoryInitialMaterializationGuard`.
+
+El historial del Relation Manager es inmutable y el único botón de registro está
+en su encabezado en `/admin` y `/supervisor`. No se modifica el esquema ni se
+crean permisos. SQLite aislada verifica flujos y rollback; los bloqueos y el
+comportamiento físico de `DECIMAL(14,3)` todavía requieren una MariaDB aislada.
+Idempotencia de solicitudes y protección general de movimientos permanecen en
+MV-067; las restricciones generales contra negativos, en MV-068.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

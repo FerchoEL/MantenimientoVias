@@ -2762,3 +2762,31 @@ restricciones DECIMAL reales; confirmación visual/operativa en los paneles. El
 esquema actual no permite deduplicar solicitudes distintas: Filament bloquea el
 envío mientras Livewire procesa, pero una segunda solicitud posterior se registra
 como otra entrada. La idempotencia persistente corresponde a MV-067.
+
+### MV-066 — salidas de inventario ligadas a actividad — 2026-12-15
+
+Implementado `InventoryExitRegistration` y el historial de sólo lectura en ambos
+paneles. La salida requiere actividad vigente `pending` o `in_progress` del mismo
+Servicio, material activo y habilitado por la Planta, saldo procedente del
+inventario inicial completo, cantidad positiva disponible y Periodo abierto
+resuelto por fecha. Se registra movimiento `exit` con actividad, actor, fecha,
+observaciones y saldos exactos; el descuento y el movimiento son atómicos con
+`BigDecimal` y bloqueo del Servicio/actividad/material/Periodo/saldo. No se altera
+la actividad, el Programa, Periodos, habilitaciones, ni saldos de otros Servicios.
+El control de aplicación completa del inventario inicial ahora es compartido con
+MV-065 mediante `InventoryInitialMaterializationGuard`.
+
+Pruebas dirigidas: `InventoryExitRegistrationTest` 16/16 (89 aserciones),
+`InventoryEntryRegistrationTest` 16/16 (104), `InventoryInitialMaterializationTest`
+10/10 (83) y `Models/InventoryMovementTest` 12/12 (68). Suite completa sobre
+SQLite `:memory:`: 686 pruebas, 676 aprobadas, 10 omitidas, ninguna fallida y
+4,006 aserciones (código 0). Las omisiones son nueve pruebas MariaDB (siete de
+concurrencia de Periodos y dos de esquema/DECIMAL), que requieren una instancia
+aislada, y una comprobación de creación WebP no disponible en el runtime. Pint y
+`git diff --check` aprobaron. No se ejecutaron
+migraciones, seeders operativos ni escrituras en MariaDB.
+
+Pendientes: prueba de bloqueos/concurrencia sobre MariaDB aislada y validación
+manual de los paneles. La implementación no incluye clave de idempotencia para
+reintentos independientes ni las defensas generales de MV-067/MV-068; no se
+deduplican solicitudes distintas. No se añadió migración ni permiso.

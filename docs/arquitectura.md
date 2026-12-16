@@ -111,6 +111,26 @@ proceso, pero el esquema carece de clave de idempotencia para deduplicar una
 segunda solicitud independiente. Esa limitación queda para MV-067. La concurrencia
 real en MariaDB aislada y la operación manual siguen pendientes.
 
+### MV-066 — salidas de inventario ligadas a actividad
+
+`InventoryExitRegistration` registra una salida positiva contra una actividad
+del mismo Servicio. Exige actividad `pending` o `in_progress` no cancelada,
+inventario inicial completo, Material activo y habilitado para la Planta, saldo
+existente, cantidad disponible y fecha correspondiente a un Periodo abierto
+existente. Resuelve Periodo automáticamente, no crea cortes y no cambia el estado,
+avance, evidencias ni Programa de la actividad. El movimiento `exit` y el descuento
+del saldo existente se confirman juntos con `BigDecimal` y bloqueos dentro de una
+transacción. `InventoryInitialMaterializationGuard` conserva un único control de
+aplicación inicial compartido con las entradas de MV-065.
+
+En ambos paneles, el encabezado del Relation Manager «Salidas de inventario» ofrece
+«Registrar salida de material» sólo cuando el usuario puede operar en ese Servicio.
+El historial muestra actividad, material, cantidad, Periodo, actor y observaciones;
+no permite editar ni eliminar movimientos. Se reutiliza
+`maintenance.inventory.move`. La protección concurrente implementada corresponde
+a esta salida individual; idempotencia general y reglas transaccionales comunes
+quedan para MV-067, y las restricciones físicas generales para MV-068.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 

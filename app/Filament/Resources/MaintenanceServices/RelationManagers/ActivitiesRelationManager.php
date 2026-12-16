@@ -2,8 +2,11 @@
 
 namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 
+use App\InventoryExitRegistration;
+use App\InventoryMovementType;
 use App\MaintenanceActivityCapture;
 use App\MaintenanceActivityEvidenceUpload;
+use App\Models\InventoryMovement;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenanceActivityProgress;
@@ -11,6 +14,7 @@ use App\Models\MaintenanceActivitySuboption;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceUnit;
 use App\Models\MaintenanceWorkProgramItem;
+use App\Models\Material;
 use App\Models\Track;
 use App\Models\TrackSection;
 use App\Models\TrackSwitch;
@@ -21,6 +25,7 @@ use Filament\Forms\Components\DatePicker;
 use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Placeholder;
 use Filament\Forms\Components\Radio;
+use Filament\Forms\Components\Repeater;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
@@ -130,7 +135,164 @@ class ActivitiesRelationManager extends RelationManager
                     ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
                     ->storeFiles(false)->previewable()->helperText('Opcional: hasta 2 fotografías JPEG, PNG o WebP; máximo 10 MiB por archivo. En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
             ])->columnSpanFull(),
+            $this->materialsUsedSection(),
         ]);
+    }
+
+    private function materialsUsedSection(): Section
+    {
+        return Section::make('Materiales utilizados')
+            ->description('Opcional. Cada partida agregada aquí representa un consumo nuevo; los consumos anteriores no se vuelven a descontar.')
+            ->visible(fn (): bool => auth()->user()?->can('operate', [$this->getOwnerRecord(), InventoryExitRegistration::PERMISSION]) ?? false)
+            ->schema([
+                Repeater::make('materials_used')
+                    ->label('Consumos nuevos')
+                    ->schema([
+                        Select::make('material_id')
+                            ->label('Material habilitado')
+                            ->searchable()
+                            ->live()
+                            ->required()
+                            ->getSearchResultsUsing(fn (string $search): array => $this->availableMaterialSearchResults($search))
+                            ->getOptionLabelUsing(fn (mixed $value): ?string => $this->availableMaterialOptionLabel($value)),
+                        TextInput::make('quantity')
+                            ->label('Cantidad utilizada')
+                            ->numeric()
+                            ->required()
+                            ->minValue(0.001)
+                            ->step(0.001),
+                        Placeholder::make('available_quantity')
+                            ->label('Existencia disponible')
+                            ->content(fn (Get $get): string => $this->availableMaterialQuantity($get('material_id'))),
+                        Textarea::make('observations')
+                            ->label('Observaciones del consumo')
+                            ->rows(2)
+                            ->maxLength(65535)
+                            ->columnSpanFull(),
+                    ])
+                    ->columns(3)
+                    ->defaultItems(0)
+                    ->addActionLabel('Agregar material')
+                    ->reorderable(false),
+            ])
+            ->columnSpanFull();
+    }
+
+    /** @return Builder<Material> */
+    private function availableMaterialsQuery(): Builder
+    {
+        $service = $this->getOwnerRecord();
+
+        return Material::query()
+            ->where('is_active', true)
+            ->whereHas('plantMaterials', fn (Builder $query): Builder => $query
+                ->where('plant_id', $service->plant_id)
+                ->where('is_enabled', true))
+            ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
+                ->where('maintenance_service_id', $service->getKey())
+                ->where('quantity', '>', 0));
+    }
+
+    /** @return array<int|string, string> */
+    private function availableMaterialSearchResults(string $search): array
+    {
+        $materials = $this->availableMaterialsQuery()
+            ->where(fn (Builder $query): Builder => $query
+                ->where('code', 'like', "%{$search}%")
+                ->orWhere('name', 'like', "%{$search}%"))
+            ->with('unit')
+            ->orderBy('code')
+            ->limit(50)
+            ->get();
+        $balances = $this->getOwnerRecord()->serviceMaterialBalances()
+            ->whereIn('material_id', $materials->modelKeys())
+            ->pluck('quantity', 'material_id');
+
+        return $materials->mapWithKeys(fn (Material $material): array => [
+            $material->getKey() => $this->materialOptionLabel($material, $balances->get($material->getKey())),
+        ])->all();
+    }
+
+    private function availableMaterialOptionLabel(mixed $materialId): ?string
+    {
+        if (blank($materialId)) {
+            return null;
+        }
+
+        $material = $this->availableMaterialsQuery()->with('unit')->whereKey($materialId)->first();
+
+        if ($material === null) {
+            return null;
+        }
+
+        $quantity = $this->getOwnerRecord()->serviceMaterialBalances()
+            ->where('material_id', $material->getKey())
+            ->value('quantity');
+
+        return $this->materialOptionLabel($material, $quantity);
+    }
+
+    private function materialOptionLabel(Material $material, mixed $quantity): string
+    {
+        return trim(sprintf('%s — %s | Disponible: %s %s',
+            $material->code,
+            $material->name,
+            $quantity ?? '0.000',
+            $material->unit?->symbol ?? '',
+        ));
+    }
+
+    private function availableMaterialQuantity(mixed $materialId): string
+    {
+        if (blank($materialId)) {
+            return 'Seleccione un material para consultar su existencia.';
+        }
+
+        $balance = $this->getOwnerRecord()->serviceMaterialBalances()
+            ->where('material_id', $materialId)
+            ->whereHas('material', fn (Builder $query): Builder => $query
+                ->where('is_active', true)
+                ->whereHas('plantMaterials', fn (Builder $plantMaterials): Builder => $plantMaterials
+                    ->where('plant_id', $this->getOwnerRecord()->plant_id)
+                    ->where('is_enabled', true)))
+            ->first();
+
+        if ($balance === null) {
+            return 'Material no disponible para el Servicio.';
+        }
+
+        $material = Material::query()->with('unit')->find($balance->material_id);
+
+        return sprintf('%s %s', $balance->quantity, $material?->unit?->symbol ?? '');
+    }
+
+    private function materialConsumptionHistory(MaintenanceActivity $activity): HtmlString
+    {
+        $movements = $activity->inventoryMovements()
+            ->with(['balance.material.unit', 'period'])
+            ->where('type', InventoryMovementType::Exit->value)
+            ->orderBy('occurred_at')
+            ->orderBy('id')
+            ->get();
+
+        if ($movements->isEmpty()) {
+            return new HtmlString('Esta actividad no tiene consumos de material registrados.');
+        }
+
+        $lines = $movements->map(function (InventoryMovement $movement): string {
+            $material = $movement->balance->material;
+
+            return sprintf('%s — %s (%s) — %s %s — Periodo %s',
+                e($movement->occurred_at->format('d/m/Y')),
+                e($material->code),
+                e($material->name),
+                e($movement->quantity),
+                e($material->unit?->symbol ?? ''),
+                e($movement->period->start_date->format('d/m/Y').' – '.$movement->period->end_date->format('d/m/Y')),
+            );
+        });
+
+        return new HtmlString($lines->implode('<br>'));
     }
 
     public function table(Table $table): Table
@@ -189,9 +351,10 @@ class ActivitiesRelationManager extends RelationManager
                     ->using(function (array $data): MaintenanceActivity {
                         try {
                             $photos = array_values($data['photos'] ?? []);
-                            unset($data['photos']);
+                            $materialsUsed = array_values($data['materials_used'] ?? []);
+                            unset($data['photos'], $data['materials_used']);
 
-                            return app(MaintenanceActivityCapture::class)->createWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $data, $photos);
+                            return app(MaintenanceActivityCapture::class)->createWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $data, $photos, $materialsUsed);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 
@@ -304,13 +467,19 @@ class ActivitiesRelationManager extends RelationManager
                                 ->maxSize((int) config('maintenance.evidence.max_upload_kilobytes'))
                                 ->storeFiles(false)->previewable()->helperText('Opcional: hasta 2 fotografías por avance. El máximo de la actividad es 4. En teléfono, usa el selector para tomar una fotografía o elegir una existente.'),
                         ])->columnSpanFull(),
+                        Placeholder::make('previous_materials_used')
+                            ->label('Consumos anteriores (solo lectura)')
+                            ->content(fn (MaintenanceActivity $record): HtmlString => $this->materialConsumptionHistory($record))
+                            ->columnSpanFull(),
+                        $this->materialsUsedSection(),
                     ])
                     ->action(function (MaintenanceActivity $record, array $data): void {
                         try {
                             $photos = array_values($data['photos'] ?? []);
-                            unset($data['photos']);
+                            $materialsUsed = array_values($data['materials_used'] ?? []);
+                            unset($data['photos'], $data['materials_used']);
 
-                            app(MaintenanceActivityCapture::class)->addProgressWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data, $photos);
+                            app(MaintenanceActivityCapture::class)->addProgressWithPhotos(auth()->user(), $this->getOwnerRecord()->id, $record->id, $data, $photos, $materialsUsed);
                         } catch (ValidationException $exception) {
                             Notification::make()->title($exception->validator->errors()->first())->danger()->send();
 

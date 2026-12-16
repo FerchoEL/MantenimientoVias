@@ -1,0 +1,630 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService as AdminViewMaintenanceService;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryExitsRelationManager;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
+use App\InventoryExitRegistration;
+use App\InventoryInitialMaterialization;
+use App\InventoryLiftingCapture;
+use App\InventoryLiftingReview;
+use App\InventoryMovementType;
+use App\MaintenanceActivityCapture;
+use App\MaintenancePeriodStatus;
+use App\MaintenanceServiceStatus;
+use App\MaterialType;
+use App\Models\Client;
+use App\Models\InventoryMovement;
+use App\Models\MaintenanceActivity;
+use App\Models\MaintenanceActivityConcept;
+use App\Models\MaintenancePeriod;
+use App\Models\MaintenanceService;
+use App\Models\MaintenanceServiceSupervisor;
+use App\Models\MaintenanceUnit;
+use App\Models\Material;
+use App\Models\Plant;
+use App\Models\PlantMaterial;
+use App\Models\TrackSwitch;
+use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
+use Filament\Actions\Testing\TestAction;
+use Filament\Facades\Filament;
+use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
+use Tests\DatabaseTestCase;
+
+class InventoryExitRegistrationTest extends DatabaseTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->travelTo(now()->setDate(2026, 12, 15)->startOfDay());
+        $this->seed(RolePermissionSeeder::class);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+    }
+
+    public function test_exit_records_positive_quantity_and_exact_balance_effect_with_audit_references(): void
+    {
+        [$service, $material, $supervisor, , $period] = $this->materializedService('200.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+
+        $movement = $this->register($supervisor, $service, $activity, $material, '15.000');
+
+        $this->assertSame(InventoryMovementType::Exit, $movement->type);
+        $this->assertSame('200.000', $movement->balance_before);
+        $this->assertSame('15.000', $movement->quantity);
+        $this->assertSame('185.000', $movement->balance_after);
+        $this->assertSame($activity->getKey(), $movement->maintenance_activity_id);
+        $this->assertSame($period->getKey(), $movement->maintenance_period_id);
+        $this->assertSame($supervisor->getKey(), $movement->performed_by);
+        $this->assertSame('2026-12-12 00:00:00', $movement->occurred_at->toDateTimeString());
+        $this->assertNull($movement->inventory_lifting_line_id);
+        $this->assertSame('Prueba de salida.', $movement->reason);
+        $this->assertSame('185.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $this->assertSame('in_progress', $activity->fresh()->status);
+        $this->assertSame(0, $activity->progresses()->count());
+    }
+
+    public function test_consecutive_exits_discount_the_previous_balance_without_using_float(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.125');
+        $activity = $this->activity($service, $supervisor);
+
+        $first = $this->register($supervisor, $service, $activity, $material, '1.125');
+        $second = $this->register($supervisor, $service, $activity, $material, '2.375');
+
+        $this->assertSame('20.125', $first->balance_before);
+        $this->assertSame('19.000', $first->balance_after);
+        $this->assertSame('19.000', $second->balance_before);
+        $this->assertSame('16.625', $second->balance_after);
+        $this->assertSame('16.625', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(3, $service->inventoryMovements()->count());
+    }
+
+    public function test_insufficient_stock_rejects_the_exit_without_partial_writes(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('10.000');
+        $activity = $this->activity($service, $supervisor);
+
+        $this->expectValidationField('quantity', fn () => $this->register($supervisor, $service, $activity, $material, '15.000'));
+
+        $this->assertSame('10.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_zero_negative_overprecision_and_out_of_range_quantities_are_rejected(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('10.000');
+        $activity = $this->activity($service, $supervisor);
+
+        foreach (['0.000', '-1.000', '1.1234', '100000000000.000'] as $quantity) {
+            $this->expectValidationField('quantity', fn () => $this->register($supervisor, $service, $activity, $material, $quantity));
+        }
+
+        $this->assertSame('10.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_activity_from_another_service_is_rejected_without_changing_either_balance(): void
+    {
+        [$service, $material, $supervisor, $reviewer] = $this->materializedService('20.000');
+        [$otherService] = $this->materializedService('8.000', $material, [], $supervisor, $reviewer, $service->plant);
+        $foreignActivity = $this->activity($otherService, $supervisor);
+
+        $this->expectValidationField('activity_id', fn () => app(InventoryExitRegistration::class)->register(
+            $supervisor,
+            $service->getKey(),
+            $foreignActivity->getKey(),
+            $material->getKey(),
+            '1.000',
+            '2026-12-12',
+        ));
+
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame('8.000', $otherService->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+    }
+
+    public function test_completed_or_cancelled_activity_cannot_receive_a_new_exit(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $completed = $this->activity($service, $supervisor, 'completed');
+        $cancelled = $this->activity($service, $supervisor, 'pending', ['cancelled_at' => now()]);
+
+        foreach ([$completed, $cancelled] as $activity) {
+            $this->expectValidationField('activity_id', fn () => $this->register($supervisor, $service, $activity, $material, '1.000'));
+        }
+
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_inactive_disabled_and_unbalanced_materials_are_rejected(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor);
+        PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => false]);
+
+        $this->expectValidationField('material_id', fn () => $this->register($supervisor, $service, $activity, $material, '1.000'));
+
+        PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => true]);
+        $material->forceFill(['is_active' => false])->save();
+
+        $this->expectValidationField('material_id', fn () => $this->register($supervisor, $service, $activity, $material, '1.000'));
+
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_material_enabled_only_for_another_plant_is_rejected(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor);
+        PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => false]);
+        $otherPlant = Plant::factory()->create();
+        PlantMaterial::query()->create(['plant_id' => $otherPlant->getKey(), 'material_id' => $material->getKey(), 'is_enabled' => true]);
+
+        $this->expectValidationField('material_id', fn () => $this->register($supervisor, $service, $activity, $material, '1.000'));
+
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_exit_is_rejected_without_materialized_initial_inventory_or_an_open_period(): void
+    {
+        [$service, $material, $supervisor] = $this->baseService(Material::factory()->create());
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $material->getKey(), 'is_enabled' => true]);
+        $activity = $this->activity($service, $supervisor);
+
+        $this->expectValidationField('inventory', fn () => $this->register($supervisor, $service, $activity, $material, '1.000'));
+        $this->assertSame(0, $service->inventoryMovements()->count());
+
+        [$openService, $openMaterial, $openSupervisor, , $period] = $this->materializedService('5.000');
+        $openActivity = $this->activity($openService, $openSupervisor);
+        $period->forceFill(['status' => MaintenancePeriodStatus::Closed, 'closed_at' => now()])->save();
+
+        $this->expectValidationField('effective_date', fn () => $this->register($openSupervisor, $openService, $openActivity, $openMaterial, '1.000'));
+        $this->assertSame('5.000', $openService->serviceMaterialBalances()->where('material_id', $openMaterial->getKey())->value('quantity'));
+        $this->assertSame(1, $openService->inventoryMovements()->count());
+    }
+
+    public function test_exit_isolated_by_service_and_new_material_does_not_change_recovery_material(): void
+    {
+        $newMaterial = Material::factory()->create(['code' => 'KP-EXIT-N', 'type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['code' => 'KP-EXIT-R', 'type' => MaterialType::Recobro]);
+        [$serviceA, , $supervisor, $reviewer] = $this->materializedService('15.000', $newMaterial, [[$recoveryMaterial, '7.000']]);
+        [$serviceB] = $this->materializedService('30.000', $newMaterial, [], $supervisor, $reviewer, $serviceA->plant);
+        $activity = $this->activity($serviceA, $supervisor);
+
+        $this->register($supervisor, $serviceA, $activity, $newMaterial, '2.500');
+
+        $this->assertSame('12.500', $serviceA->serviceMaterialBalances()->where('material_id', $newMaterial->getKey())->value('quantity'));
+        $this->assertSame('7.000', $serviceA->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame('30.000', $serviceB->serviceMaterialBalances()->where('material_id', $newMaterial->getKey())->value('quantity'));
+    }
+
+    public function test_actor_must_be_authorized_and_supervisor_must_have_current_assignment(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('6.000');
+        $activity = $this->activity($service, $supervisor);
+        $unassigned = User::factory()->create()->assignRole('Supervisor');
+
+        try {
+            $this->register($unassigned, $service, $activity, $material, '1.000');
+            $this->fail('Un Supervisor sin asignación vigente debe rechazarse.');
+        } catch (AuthorizationException) {
+            $this->assertSame('6.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        }
+
+        $assignment = $service->supervisorAssignments()->where('user_id', $supervisor->getKey())->firstOrFail();
+        $assignment->forceFill(['end_date' => '2026-12-14'])->save();
+
+        try {
+            $this->register($supervisor, $service, $activity, $material, '1.000');
+            $this->fail('La asignación vencida del Supervisor debe rechazarse.');
+        } catch (AuthorizationException) {
+            $this->assertSame('6.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        }
+
+        $unauthorized = User::factory()->create();
+
+        try {
+            $this->register($unauthorized, $service, $activity, $material, '1.000');
+            $this->fail('Un usuario sin permiso debe rechazarse.');
+        } catch (AuthorizationException) {
+            $this->assertSame(1, $service->inventoryMovements()->count());
+        }
+    }
+
+    public function test_jefe_and_administrator_can_use_the_existing_inventory_move_permission(): void
+    {
+        [$service, $material, $supervisor, $reviewer] = $this->materializedService('12.000');
+        $administrator = User::factory()->create()->assignRole('Administrador');
+        $activity = $this->activity($service, $supervisor);
+
+        $jefeExit = $this->register($reviewer, $service, $activity, $material, '1.000');
+        $adminExit = $this->register($administrator, $service, $activity, $material, '2.000');
+
+        $this->assertSame('12.000', $jefeExit->balance_before);
+        $this->assertSame('11.000', $adminExit->balance_before);
+        $this->assertSame('9.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+    }
+
+    public function test_service_must_still_accept_operations_and_effective_date_must_be_in_its_validity(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('6.000');
+        $activity = $this->activity($service, $supervisor);
+        $service->transitionTo(MaintenanceServiceStatus::Completed);
+
+        try {
+            $this->register($supervisor, $service, $activity, $material, '1.000');
+            $this->fail('Un Servicio finalizado no debe aceptar salidas.');
+        } catch (AuthorizationException) {
+            $this->assertSame('6.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        }
+
+        [$activeService, $activeMaterial, $activeSupervisor] = $this->materializedService('6.000');
+        $activeActivity = $this->activity($activeService, $activeSupervisor);
+
+        $this->expectValidationField('effective_date', fn () => $this->register(
+            $activeSupervisor,
+            $activeService,
+            $activeActivity,
+            $activeMaterial,
+            '1.000',
+            '2026-12-09',
+        ));
+    }
+
+    public function test_failure_after_movement_insert_rolls_back_the_movement_and_balance(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('8.000');
+        $activity = $this->activity($service, $supervisor);
+        Event::listen('eloquent.created: '.InventoryMovement::class, function (): void {
+            throw new \RuntimeException('Falla de prueba después de insertar el movimiento.');
+        });
+
+        try {
+            $this->register($supervisor, $service, $activity, $material, '1.000');
+            $this->fail('La falla controlada debe propagarse.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Falla de prueba después de insertar el movimiento.', $exception->getMessage());
+        }
+
+        $this->assertSame('8.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_supervisor_captures_an_activity_with_multiple_new_material_exits_in_the_same_form(): void
+    {
+        $firstMaterial = Material::factory()->create(['code' => 'KP-CAP-01']);
+        $secondMaterial = Material::factory()->create(['code' => 'KP-CAP-02']);
+        [$service, , $supervisor] = $this->materializedService('20.000', $firstMaterial, [[$secondMaterial, '10.000']]);
+        $concept = MaintenanceActivityConcept::factory()->create();
+        $unit = MaintenanceUnit::factory()->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+
+        $manager = Livewire::test(ActivitiesRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => SupervisorViewMaintenanceService::class,
+        ]);
+        $manager->call('mountAction', 'create', [], ['table' => true])
+            ->set('mountedActions.0.data.execution_date', '2026-12-12')
+            ->set('mountedActions.0.data.maintenance_activity_concept_id', $concept->getKey())
+            ->set('mountedActions.0.data.maintenance_unit_id', $unit->getKey())
+            ->set('mountedActions.0.data.location_type', 'switch')
+            ->set('mountedActions.0.data.track_switch_id', $switch->getKey())
+            ->set('mountedActions.0.data.responsible_id', $supervisor->getKey())
+            ->set('mountedActions.0.data.quantity', '2.00')
+            ->set('mountedActions.0.data.completion', 'completed')
+            ->set('mountedActions.0.data.deviation_reason', 'Reparación no programada.')
+            ->set('mountedActions.0.data.materials_used', [
+                ['material_id' => $firstMaterial->getKey(), 'quantity' => '1.250', 'observations' => 'Primer consumo.'],
+                ['material_id' => $secondMaterial->getKey(), 'quantity' => '2.500', 'observations' => 'Segundo consumo.'],
+            ])
+            ->callMountedAction()
+            ->assertHasNoFormErrors();
+
+        $activity = $service->activities()->sole();
+        $exits = $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->orderBy('id')->get();
+
+        $this->assertSame('completed', $activity->status);
+        $this->assertSame(1, $activity->progresses()->count());
+        $this->assertCount(2, $exits);
+        $this->assertSame('1.250', $exits[0]->quantity);
+        $this->assertSame('2.500', $exits[1]->quantity);
+        $this->assertSame($activity->getKey(), $exits[0]->maintenance_activity_id);
+        $this->assertSame($activity->progresses()->sole()->maintenance_period_id, $exits[0]->maintenance_period_id);
+        $this->assertSame('18.750', $service->serviceMaterialBalances()->where('material_id', $firstMaterial->getKey())->value('quantity'));
+        $this->assertSame('7.500', $service->serviceMaterialBalances()->where('material_id', $secondMaterial->getKey())->value('quantity'));
+        $manager->assertCanSeeTableRecords([$activity]);
+    }
+
+    public function test_insufficient_material_rolls_back_the_activity_progress_and_prior_exits_in_the_capture(): void
+    {
+        $firstMaterial = Material::factory()->create(['code' => 'KP-ROLLBACK-01']);
+        $secondMaterial = Material::factory()->create(['code' => 'KP-ROLLBACK-02']);
+        [$service, , $supervisor] = $this->materializedService('20.000', $firstMaterial, [[$secondMaterial, '1.000']]);
+        $concept = MaintenanceActivityConcept::factory()->create();
+        $unit = MaintenanceUnit::factory()->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($supervisor, $service->getKey(), [
+                'execution_date' => '2026-12-12',
+                'maintenance_activity_concept_id' => $concept->getKey(),
+                'maintenance_unit_id' => $unit->getKey(),
+                'location_type' => 'switch',
+                'track_switch_id' => $switch->getKey(),
+                'responsible_id' => $supervisor->getKey(),
+                'quantity' => '2.00',
+                'completion' => 'completed',
+                'deviation_reason' => 'Reparación no programada.',
+            ], [
+                ['material_id' => $firstMaterial->getKey(), 'quantity' => '2.000'],
+                ['material_id' => $secondMaterial->getKey(), 'quantity' => '5.000'],
+            ]);
+            $this->fail('La captura con existencia insuficiente debe rechazarse.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('quantity', $exception->errors());
+        }
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $firstMaterial->getKey())->value('quantity'));
+        $this->assertSame('1.000', $service->serviceMaterialBalances()->where('material_id', $secondMaterial->getKey())->value('quantity'));
+    }
+
+    public function test_unassigned_supervisor_cannot_capture_an_activity_with_materials(): void
+    {
+        [$service, $material, , , $period] = $this->materializedService('5.000');
+        $unassignedSupervisor = User::factory()->create()->assignRole('Supervisor');
+        $concept = MaintenanceActivityConcept::factory()->create();
+        $unit = MaintenanceUnit::factory()->create();
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        try {
+            app(MaintenanceActivityCapture::class)->create($unassignedSupervisor, $service->getKey(), [
+                'execution_date' => $period->start_date->toDateString(),
+                'maintenance_activity_concept_id' => $concept->getKey(),
+                'maintenance_unit_id' => $unit->getKey(),
+                'track_switch_id' => $switch->getKey(),
+                'responsible_id' => $unassignedSupervisor->getKey(),
+                'quantity' => '1.00',
+                'completion' => 'in_progress',
+                'deviation_reason' => 'Captura rechazada por asignación.',
+            ], [
+                ['material_id' => $material->getKey(), 'quantity' => '1.000'],
+            ]);
+            $this->fail('Un Supervisor sin asignación no debe registrar actividades ni salidas.');
+        } catch (AuthorizationException) {
+            $this->assertSame(0, $service->activities()->count());
+            $this->assertSame('5.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+            $this->assertSame(1, $service->inventoryMovements()->count());
+        }
+    }
+
+    public function test_adding_materials_with_a_later_progress_records_only_the_new_consumption_and_shows_history(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+        $this->register($supervisor, $service, $activity, $material, '2.000');
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+
+        $manager = Livewire::test(ActivitiesRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => SupervisorViewMaintenanceService::class,
+        ]);
+        $manager->assertActionVisible(TestAction::make('addProgress')->table($activity))
+            ->callAction(TestAction::make('addProgress')->table($activity), data: [
+                'execution_date' => '2026-12-13',
+                'quantity' => '4.00',
+                'completion' => 'in_progress',
+                'materials_used' => [
+                    ['material_id' => $material->getKey(), 'quantity' => '3.125', 'observations' => 'Consumo adicional.'],
+                ],
+            ])
+            ->assertHasNoFormErrors()
+            ->assertCanSeeTableRecords([$activity]);
+
+        $activityExits = $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->orderBy('id')->get();
+
+        $this->assertSame(1, $activity->fresh()->progresses()->count());
+        $this->assertCount(2, $activityExits);
+        $this->assertSame('2.000', $activityExits[0]->quantity);
+        $this->assertSame('3.125', $activityExits[1]->quantity);
+        $this->assertSame('14.875', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $manager->mountTableAction('addProgress', $activity)
+            ->assertSchemaComponentExists('previous_materials_used')
+            ->assertSchemaComponentVisible('previous_materials_used');
+    }
+
+    public function test_supervisor_can_register_exit_from_the_relation_manager_and_see_read_only_history(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->getKey()])
+            ->assertOk()
+            ->assertActionDoesNotExist('registerInventoryExit');
+
+        $manager = Livewire::test(InventoryExitsRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => SupervisorViewMaintenanceService::class,
+        ])->assertTableActionVisible('registerInventoryExit')
+            ->callAction(TestAction::make('registerInventoryExit')->table(), [
+                'activity_id' => $activity->getKey(),
+                'material_id' => $material->getKey(),
+                'quantity' => '2.750',
+                'effective_date' => '2026-12-12',
+                'observations' => 'Consumo validado desde Filament.',
+            ])
+            ->assertHasNoFormErrors()
+            ->assertNotified('La salida de material se registró correctamente.');
+
+        $exit = InventoryMovement::query()->where('type', InventoryMovementType::Exit->value)->firstOrFail();
+        $manager->assertCanSeeTableRecords([$exit]);
+        $this->assertSame('17.250', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+    }
+
+    public function test_admin_relation_manager_is_authorized_and_revoked_permission_hides_the_action(): void
+    {
+        [$service, $material, $supervisor, $reviewer] = $this->materializedService('10.000');
+        $activity = $this->activity($service, $supervisor);
+        $this->actingAs($reviewer, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(InventoryExitsRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => AdminViewMaintenanceService::class,
+        ])->assertTableActionVisible('registerInventoryExit')
+            ->callAction(TestAction::make('registerInventoryExit')->table(), [
+                'activity_id' => $activity->getKey(),
+                'material_id' => $material->getKey(),
+                'quantity' => '1.000',
+                'effective_date' => '2026-12-12',
+            ])
+            ->assertHasNoFormErrors()
+            ->assertNotified('La salida de material se registró correctamente.');
+
+        Role::findByName('Jefe de supervisores', 'web')->revokePermissionTo(InventoryExitRegistration::PERMISSION);
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+
+        Livewire::test(InventoryExitsRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => AdminViewMaintenanceService::class,
+        ])->assertTableActionHidden('registerInventoryExit');
+    }
+
+    private function register(
+        User $actor,
+        MaintenanceService $service,
+        MaintenanceActivity $activity,
+        Material $material,
+        string $quantity,
+        string $effectiveDate = '2026-12-12',
+    ): InventoryMovement {
+        return app(InventoryExitRegistration::class)->register(
+            $actor,
+            $service->getKey(),
+            $activity->getKey(),
+            $material->getKey(),
+            $quantity,
+            $effectiveDate,
+            'Prueba de salida.',
+        );
+    }
+
+    private function activity(MaintenanceService $service, User $actor, string $status = 'pending', array $attributes = []): MaintenanceActivity
+    {
+        $concept = MaintenanceActivityConcept::factory()->create();
+        $unit = MaintenanceUnit::factory()->create();
+
+        return $service->activities()->create([
+            'maintenance_activity_concept_id' => $concept->getKey(),
+            'maintenance_unit_id' => $unit->getKey(),
+            'responsible_id' => $actor->getKey(),
+            'origin' => 'unprogrammed',
+            'status' => $status,
+            'started_at' => now(),
+            'created_by' => $actor->getKey(),
+            'updated_by' => $actor->getKey(),
+            ...$attributes,
+        ]);
+    }
+
+    private function expectValidationField(string $field, callable $operation): void
+    {
+        try {
+            $operation();
+            $this->fail("La operación debía fallar en {$field}.");
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey($field, $exception->errors());
+        }
+    }
+
+    /** @param array<int, array{0: Material, 1: string}> $additionalMaterials
+     * @return array{MaintenanceService, Material, User, User, MaintenancePeriod}
+     */
+    private function materializedService(
+        string $initialQuantity,
+        ?Material $material = null,
+        array $additionalMaterials = [],
+        ?User $supervisor = null,
+        ?User $reviewer = null,
+        ?Plant $plant = null,
+    ): array {
+        $material ??= Material::factory()->create();
+        $supervisor ??= User::factory()->create()->assignRole('Supervisor');
+        $reviewer ??= User::factory()->create()->assignRole('Jefe de supervisores');
+        $client = $plant === null ? Client::factory()->create(['active' => true]) : $plant->client;
+        $plant ??= Plant::factory()->for($client)->create(['active' => true]);
+        $service = MaintenanceService::factory()->for($plant)->create([
+            'status' => MaintenanceServiceStatus::Active,
+            'start_date' => '2026-12-10',
+        ]);
+        MaintenanceServiceSupervisor::factory()->for($service, 'service')->forSupervisor($supervisor)->create([
+            'start_date' => '2026-12-10',
+            'active' => true,
+        ]);
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create([
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-16',
+            'status' => MaintenancePeriodStatus::Open,
+        ]);
+        $materials = array_merge([[$material, $initialQuantity]], $additionalMaterials);
+        $lifting = app(InventoryLiftingCapture::class)->createDraft($supervisor, $service->getKey(), [
+            'counted_at' => '2026-12-10',
+            'observations' => 'Levantamiento inicial de prueba.',
+            'lines' => [],
+        ]);
+        app(InventoryLiftingCapture::class)->submit($supervisor, $service->getKey(), $lifting->getKey(), 1, 1, [
+            'counted_at' => '2026-12-10',
+            'observations' => 'Levantamiento inicial de prueba.',
+            'lines' => array_map(fn (array $line): array => [
+                'material_id' => $line[0]->getKey(),
+                'quantity' => $line[1],
+                'observations' => null,
+            ], $materials),
+        ]);
+        app(InventoryLiftingReview::class)->approve($reviewer, $lifting->getKey(), 1);
+        app(InventoryInitialMaterialization::class)->materialize($reviewer, $service->getKey());
+
+        return [$service, $material, $supervisor, $reviewer, $period];
+    }
+
+    /** @return array{MaintenanceService, Material, User} */
+    private function baseService(Material $material): array
+    {
+        $supervisor = User::factory()->create()->assignRole('Supervisor');
+        $client = Client::factory()->create(['active' => true]);
+        $plant = Plant::factory()->for($client)->create(['active' => true]);
+        $service = MaintenanceService::factory()->for($plant)->create([
+            'status' => MaintenanceServiceStatus::Active,
+            'start_date' => '2026-12-10',
+        ]);
+        MaintenanceServiceSupervisor::factory()->for($service, 'service')->forSupervisor($supervisor)->create([
+            'start_date' => '2026-12-10',
+            'active' => true,
+        ]);
+        MaintenancePeriod::factory()->for($service, 'service')->create([
+            'start_date' => '2026-12-10',
+            'end_date' => '2026-12-16',
+            'status' => MaintenancePeriodStatus::Open,
+        ]);
+
+        return [$service, $material, $supervisor];
+    }
+}

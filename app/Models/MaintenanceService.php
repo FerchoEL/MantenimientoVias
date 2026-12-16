@@ -136,6 +136,11 @@ class MaintenanceService extends Model
         return $this->inventoryMovements()->where('inventory_movements.type', InventoryMovementType::Entry->value);
     }
 
+    public function inventoryExits(): HasManyThrough
+    {
+        return $this->inventoryMovements()->where('inventory_movements.type', InventoryMovementType::Exit->value);
+    }
+
     public function workProgramItems(): HasMany
     {
         return $this->hasMany(MaintenanceWorkProgramItem::class);

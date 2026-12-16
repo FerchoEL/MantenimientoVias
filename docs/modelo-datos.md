@@ -120,6 +120,23 @@ Los movimientos permanecen inmutables. Las validaciones de pertenencia entre
 Servicio, Periodo, saldo y origen inicial son de aplicación además de las FKs;
 no equivalen a restricciones compuestas de MariaDB.
 
+### MV-066 — salidas de inventario ligadas a actividad
+
+No requiere cambios de esquema. Cada salida crea un movimiento `exit` con
+`maintenance_activity_id` obligatorio, `inventory_lifting_line_id = NULL`, el
+Periodo abierto resuelto desde la fecha efectiva, actor, observaciones y saldos
+anterior/posterior. `quantity` es positiva; el tipo determina la resta. El saldo
+se actualiza en la misma transacción y se bloquea por Servicio/Material. Sólo
+se aceptan actividades del mismo Servicio en estado `pending` o `in_progress`,
+sin marca de cancelación; la salida no modifica la actividad, avances ni Programa.
+
+La salida requiere el inventario inicial aprobado y completamente materializado,
+Material activo y habilitado para la Planta del Servicio y saldo suficiente. El
+historial del Relation Manager es de sólo lectura. La coherencia entre actividad,
+saldo y Periodo continúa siendo una validación de aplicación además de las FKs;
+las operaciones futuras deben invocar la frontera transaccional y no asumir que
+Eloquent equivale a restricciones físicas compuestas de MariaDB.
+
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 
 `MaintenanceActivity` representa la identidad lógica por Servicio y no tiene
