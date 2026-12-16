@@ -2731,5 +2731,34 @@ Periodo, estados no aprobados, permisos, separación por Servicio y N/R, rollbac
 página administrativa y modelo de movimientos. Suite completa, Pint y
 `git diff --check` pendientes al cierre de implementación. No se ejecutaron
 migraciones ni seeders operativos. La consulta previa de `migrate:status` no pudo
-conectarse a MariaDB operativa; no hubo escrituras. Pendientes: suite completa,
-Pint/diff, revisión visual manual y prueba de concurrencia con MariaDB aislada.
+conectarse a MariaDB operativa; no hubo escrituras. Pendientes al cierre de
+MV-064-C: suite completa, Pint/diff, revisión visual manual y prueba de
+concurrencia con MariaDB aislada.
+
+### MV-065 — entradas de inventario — 2026-12-14
+
+Implementado `InventoryEntryRegistration` como única operación de escritura:
+revalida acceso al Servicio, exige inventario inicial completamente materializado,
+Material activo y habilitado, fecha dentro de un Periodo `open` existente y
+cantidad positiva exacta. En una transacción crea un movimiento `entry` y
+actualiza el saldo existente Servicio/Material con `BigDecimal`; no crea Periodos
+ni saldos, no modifica líneas aprobadas y no altera otros Servicios o el tipo N/R.
+La acción está en la página del Servicio en `/admin` y `/supervisor`; el historial
+es de sólo lectura. No se crearon migraciones ni permisos.
+
+Se corrigió además la compatibilidad de consulta de MV-064-C: después de entradas
+posteriores al inventario inicial, el estado sigue indicando `applied` y repetir
+la materialización no duplica movimientos ni restituye el saldo inicial.
+
+Pruebas dirigidas de MV-063/064/065: 62 pruebas, 60 aprobadas, 2 omitidas y 449
+aserciones. Suite completa SQLite aislada: 662 pruebas, 652 aprobadas, 10
+omitidas, 0 fallidas y 3,861 aserciones (código de salida 0). Las omisiones
+requieren MariaDB aislada o GD. Pint (`--dirty --format agent`) y `git diff
+--check` aprobaron. No se ejecutaron migraciones ni seeders operativos ni se
+escribió en MariaDB operativa.
+
+Pendiente: validación manual en una instancia MariaDB aislada, incluyendo locks y
+restricciones DECIMAL reales; confirmación visual/operativa en los paneles. El
+esquema actual no permite deduplicar solicitudes distintas: Filament bloquea el
+envío mientras Livewire procesa, pero una segunda solicitud posterior se registra
+como otra entrada. La idempotencia persistente corresponde a MV-067.

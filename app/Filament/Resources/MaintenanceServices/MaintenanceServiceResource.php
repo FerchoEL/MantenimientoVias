@@ -9,18 +9,29 @@ use App\Filament\Resources\MaintenanceServices\Pages\ReviewInventoryLifting;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\FindingsRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryEntriesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\SupervisorAssignmentsRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Resources\MaintenanceServices\Schemas\MaintenanceServiceForm;
 use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
+use App\InventoryEntryRegistration;
 use App\InventoryLiftingReview;
 use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceService;
+use App\Models\Material;
+use App\Models\PlantMaterial;
+use App\Models\ServiceMaterialBalance;
 use BackedEnum;
 use Filament\Actions\Action;
+use Filament\Forms\Components\DatePicker;
+use Filament\Forms\Components\Placeholder;
+use Filament\Forms\Components\Select;
+use Filament\Forms\Components\Textarea;
+use Filament\Forms\Components\TextInput;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
+use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
@@ -176,6 +187,94 @@ class MaintenanceServiceResource extends Resource
             ->url(fn (MaintenanceService $record): string => static::getUrl('inventory-lifting', ['record' => $record]));
     }
 
+    public static function inventoryEntryAction(MaintenanceService $service): Action
+    {
+        return Action::make('registerInventoryEntry')
+            ->label('Registrar entrada de material')
+            ->icon(Heroicon::OutlinedArrowDownTray)
+            ->color('success')
+            ->modalHeading('Registrar entrada de material')
+            ->modalSubmitActionLabel('Registrar entrada')
+            ->authorize(fn (): bool => auth()->user()?->can('operate', [$service, InventoryEntryRegistration::PERMISSION]) ?? false)
+            ->visible(fn (): bool => auth()->user()?->can('operate', [$service, InventoryEntryRegistration::PERMISSION]) ?? false)
+            ->schema([
+                Select::make('material_id')
+                    ->label('Material')
+                    ->required()
+                    ->searchable()
+                    ->live()
+                    ->getSearchResultsUsing(fn (string $search): array => PlantMaterial::query()
+                        ->availableFor($service->plant)
+                        ->whereHas('material', fn (Builder $query): Builder => $query
+                            ->where(fn (Builder $material): Builder => $material
+                                ->where('code', 'like', "%{$search}%")
+                                ->orWhere('name', 'like', "%{$search}%")))
+                        ->with('material.unit')
+                        ->limit(50)
+                        ->get()
+                        ->mapWithKeys(fn (PlantMaterial $plantMaterial): array => [
+                            $plantMaterial->material_id => static::materialOptionLabel($plantMaterial->material),
+                        ])->all())
+                    ->getOptionLabelUsing(function (mixed $value) use ($service): ?string {
+                        $material = PlantMaterial::query()
+                            ->availableFor($service->plant)
+                            ->with('material.unit')
+                            ->where('material_id', $value)
+                            ->first()
+                            ?->material;
+
+                        return $material === null ? null : static::materialOptionLabel($material);
+                    }),
+                Placeholder::make('current_balance')
+                    ->label('Saldo actual')
+                    ->content(function (Get $get) use ($service): string {
+                        if (! filled($get('material_id'))) {
+                            return 'Seleccione un material para consultar su saldo.';
+                        }
+
+                        $balance = ServiceMaterialBalance::query()
+                            ->where('maintenance_service_id', $service->getKey())
+                            ->where('material_id', $get('material_id'))
+                            ->first();
+
+                        return $balance === null
+                            ? 'Sin saldo inicial aplicado para este material.'
+                            : (string) $balance->quantity;
+                    }),
+                TextInput::make('quantity')
+                    ->label('Cantidad recibida')
+                    ->numeric()
+                    ->required()
+                    ->step('0.001')
+                    ->rules(['decimal:0,3']),
+                DatePicker::make('effective_date')
+                    ->label('Fecha del movimiento')
+                    ->required()
+                    ->default(now(config('app.timezone'))->toDateString()),
+                Textarea::make('observations')
+                    ->label('Observaciones')
+                    ->maxLength(65535)
+                    ->columnSpanFull(),
+            ])
+            ->action(function (array $data) use ($service): void {
+                app(InventoryEntryRegistration::class)->register(
+                    auth()->user(),
+                    (int) $service->getKey(),
+                    (int) $data['material_id'],
+                    (string) $data['quantity'],
+                    (string) $data['effective_date'],
+                    filled($data['observations'] ?? null) ? (string) $data['observations'] : null,
+                );
+
+                Notification::make()->title('La entrada de material se registró correctamente.')->success()->send();
+            });
+    }
+
+    private static function materialOptionLabel(Material $material): string
+    {
+        return sprintf('%s — %s (%s)', $material->code, $material->name, $material->unit->symbol);
+    }
+
     private static function transition(MaintenanceService $record, MaintenanceServiceStatus $target): void
     {
         try {
@@ -197,6 +296,7 @@ class MaintenanceServiceResource extends Resource
             'programa' => WorkProgramItemsRelationManager::class,
             'actividades' => ActivitiesRelationManager::class,
             'hallazgos' => FindingsRelationManager::class,
+            'entradas' => InventoryEntriesRelationManager::class,
             'supervisores' => SupervisorAssignmentsRelationManager::class,
         ];
     }

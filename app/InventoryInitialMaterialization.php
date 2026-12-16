@@ -227,7 +227,7 @@ class InventoryInitialMaterialization
         }
 
         if ($balances->count() !== $lines->count()
-            || $allMovements->count() !== $lines->count()
+            || $allMovements->count() < $lines->count()
             || $lineMovements->count() !== $lines->count()) {
             return ['state' => 'conflict', 'period' => null, 'lines' => []];
         }
@@ -249,7 +249,6 @@ class InventoryInitialMaterialization
                 || $movement->type !== InventoryMovementType::Initial
                 || (int) $balance->maintenance_service_id !== (int) $service->getKey()
                 || (int) $balance->material_id !== (int) $line->material_id
-                || BigDecimal::of((string) $balance->quantity)->compareTo($expectedQuantity) !== 0
                 || BigDecimal::of((string) $movement->quantity)->compareTo($expectedQuantity) !== 0
                 || BigDecimal::of((string) $movement->balance_before)->compareTo('0.000') !== 0
                 || BigDecimal::of((string) $movement->balance_after)->compareTo($expectedQuantity) !== 0
@@ -265,9 +264,30 @@ class InventoryInitialMaterialization
         }
 
         foreach ($balances as $balance) {
-            if (! $expectedMaterials->has($balance->material_id)
-                || $balance->movements->count() !== 1
-                || (int) $balance->movements->first()->inventory_lifting_line_id !== (int) $expectedMaterials->get($balance->material_id)->getKey()) {
+            $balanceMovements = $balance->movements->sortBy('id')->values();
+            $expectedLine = $expectedMaterials->get($balance->material_id);
+
+            if ($expectedLine === null
+                || $balanceMovements->isEmpty()
+                || (int) $balanceMovements->first()->getKey() !== (int) $lineMovements->get($expectedLine->getKey())->getKey()
+                || (int) $balanceMovements->first()->inventory_lifting_line_id !== (int) $expectedLine->getKey()) {
+                return ['state' => 'conflict', 'period' => null, 'lines' => []];
+            }
+
+            $previousBalance = BigDecimal::of((string) $balanceMovements->first()->balance_after);
+
+            foreach ($balanceMovements->skip(1) as $movement) {
+                if ($movement->type !== InventoryMovementType::Entry
+                    || $movement->inventory_lifting_line_id !== null
+                    || BigDecimal::of((string) $movement->balance_before)->compareTo($previousBalance) !== 0
+                    || (int) $movement->period->maintenance_service_id !== (int) $service->getKey()) {
+                    return ['state' => 'conflict', 'period' => null, 'lines' => []];
+                }
+
+                $previousBalance = BigDecimal::of((string) $movement->balance_after);
+            }
+
+            if (BigDecimal::of((string) $balance->quantity)->compareTo($previousBalance) !== 0) {
                 return ['state' => 'conflict', 'period' => null, 'lines' => []];
             }
         }

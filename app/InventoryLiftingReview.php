@@ -9,6 +9,7 @@ use App\Models\InventoryLiftingLine;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\Plant;
+use App\Models\PlantMaterial;
 use App\Models\User;
 use Brick\Math\BigDecimal;
 use Illuminate\Database\Eloquent\Collection;
@@ -171,7 +172,10 @@ class InventoryLiftingReview
                 [$service, $authenticatedActor] = $this->lockedReviewContext($actor, $liftingId, self::APPROVE_PERMISSION);
                 $lifting = $this->lockedLifting($service, $liftingId);
                 $this->assertSubmittedRevision($lifting, $revision);
-                $this->assertValidSnapshotLines($lifting, $revision);
+                $lines = $this->assertValidSnapshotLines($lifting, $revision);
+
+                $plant = Plant::query()->whereKey($service->plant_id)->lockForUpdate()->firstOrFail();
+                $this->enablePlantMaterialsForLines($plant, $lines);
 
                 if ($lifting->events()->where('event', 'approved')->lockForUpdate()->exists()) {
                     throw ValidationException::withMessages([
@@ -191,8 +195,54 @@ class InventoryLiftingReview
                 return $this->loadLifting($lifting->getKey());
             });
         } catch (UniqueConstraintViolationException) {
+            $approvedRevisionExists = InventoryLifting::query()
+                ->whereKey($liftingId)
+                ->where('status', InventoryLiftingStatus::Approved->value)
+                ->whereHas('events', fn ($query) => $query->where('revision', $revision)->where('event', 'approved'))
+                ->exists();
+
             throw ValidationException::withMessages([
-                'inventory_lifting' => 'Esta revisión ya fue aprobada. Recarga la información antes de continuar.',
+                'inventory_lifting' => $approvedRevisionExists
+                    ? 'Esta revisión ya fue aprobada. Recarga la información antes de continuar.'
+                    : 'La habilitación de materiales tuvo un conflicto concurrente. No se aprobó parcialmente; recarga e intenta de nuevo.',
+            ]);
+        }
+    }
+
+    public function synchronizeApprovedPlantMaterials(int $liftingId): int
+    {
+        try {
+            return DB::transaction(function () use ($liftingId): int {
+                $serviceId = InventoryLifting::query()->whereKey($liftingId)->value('maintenance_service_id');
+
+                if ($serviceId === null) {
+                    throw ValidationException::withMessages([
+                        'inventory_lifting' => 'No existe el levantamiento indicado.',
+                    ]);
+                }
+
+                $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+                $plant = Plant::query()->whereKey($service->plant_id)->lockForUpdate()->firstOrFail();
+                $lifting = $this->lockedLifting($service, $liftingId);
+                $hasApprovedEvent = $lifting->events()
+                    ->where('revision', $lifting->revision)
+                    ->where('event', 'approved')
+                    ->lockForUpdate()
+                    ->exists();
+
+                if ($lifting->status !== InventoryLiftingStatus::Approved || ! $hasApprovedEvent) {
+                    throw ValidationException::withMessages([
+                        'inventory_lifting' => 'Sólo se pueden sincronizar materiales de un levantamiento aprobado con evento de aprobación en su revisión vigente.',
+                    ]);
+                }
+
+                $lines = $this->assertValidSnapshotLines($lifting, $lifting->revision);
+
+                return $this->enablePlantMaterialsForLines($plant, $lines);
+            }, attempts: 3);
+        } catch (UniqueConstraintViolationException) {
+            throw ValidationException::withMessages([
+                'plant_materials' => 'La habilitación cambió en otra operación. No se aplicaron cambios parciales; vuelve a ejecutar la sincronización.',
             ]);
         }
     }
@@ -305,7 +355,8 @@ class InventoryLiftingReview
         }
     }
 
-    private function assertValidSnapshotLines(InventoryLifting $lifting, int $revision): void
+    /** @return Collection<int, InventoryLiftingLine> */
+    private function assertValidSnapshotLines(InventoryLifting $lifting, int $revision): Collection
     {
         /** @var Collection<int, InventoryLiftingLine> $lines */
         $lines = $lifting->lines()->where('revision', $revision)->lockForUpdate()->get();
@@ -346,6 +397,63 @@ class InventoryLiftingReview
                 'inventory_lifting' => 'No se puede aprobar una revisión sin materiales.',
             ]);
         }
+
+        return $lines;
+    }
+
+    /** @param Collection<int, InventoryLiftingLine> $lines */
+    private function enablePlantMaterialsForLines(Plant $plant, Collection $lines): int
+    {
+        $materialIds = $lines->pluck('material_id')->map(fn ($id): int => (int) $id)->all();
+        $materials = Material::query()
+            ->whereKey($materialIds)
+            ->orderBy('id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('id');
+
+        foreach ($lines as $line) {
+            $material = $materials->get((int) $line->material_id);
+
+            if ($material === null || ! $material->is_active) {
+                $code = $material?->code ?? $line->material_code_snapshot;
+
+                throw ValidationException::withMessages([
+                    'inventory_lifting' => "No se puede aprobar ni sincronizar: el material {$code} está inactivo globalmente. Active el material o corrija la revisión antes de continuar.",
+                ]);
+            }
+        }
+
+        $plantMaterials = PlantMaterial::query()
+            ->where('plant_id', $plant->getKey())
+            ->whereIn('material_id', $materialIds)
+            ->orderBy('material_id')
+            ->lockForUpdate()
+            ->get()
+            ->keyBy('material_id');
+        $changes = 0;
+
+        foreach ($lines as $line) {
+            $plantMaterial = $plantMaterials->get((int) $line->material_id);
+
+            if ($plantMaterial === null) {
+                PlantMaterial::query()->create([
+                    'plant_id' => $plant->getKey(),
+                    'material_id' => $line->material_id,
+                    'is_enabled' => true,
+                ]);
+                $changes++;
+
+                continue;
+            }
+
+            if (! $plantMaterial->is_enabled) {
+                $plantMaterial->update(['is_enabled' => true]);
+                $changes++;
+            }
+        }
+
+        return $changes;
     }
 
     private function loadLifting(int $liftingId): InventoryLifting

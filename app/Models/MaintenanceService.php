@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\InventoryMovementType;
 use App\MaintenanceServiceStatus;
 use App\MaintenanceWorkProgramStatus;
 use App\ReportFrequency;
@@ -128,6 +129,11 @@ class MaintenanceService extends Model
     public function inventoryMovements(): HasManyThrough
     {
         return $this->hasManyThrough(InventoryMovement::class, ServiceMaterialBalance::class, 'maintenance_service_id', 'service_material_balance_id');
+    }
+
+    public function inventoryEntries(): HasManyThrough
+    {
+        return $this->inventoryMovements()->where('inventory_movements.type', InventoryMovementType::Entry->value);
     }
 
     public function workProgramItems(): HasMany

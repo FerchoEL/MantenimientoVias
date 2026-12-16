@@ -88,6 +88,29 @@ cualquier fallo. La UI reutiliza la página administrativa actual y muestra esta
 Periodo y cantidades; no añade navegación ni inventario general. La concurrencia
 física debe validarse en MariaDB aislada.
 
+### MV-065 — entradas de inventario
+
+`InventoryEntryRegistration` es la única frontera de escritura de entradas.
+Reautoriza el permiso existente `maintenance.inventory.move` y `operate()` del
+Servicio; el Supervisor requiere asignación vigente, mientras Administrador y
+Jefe conservan las reglas existentes de visibilidad. Exige Servicio, Planta y
+Cliente activos, Material global activo y habilitación local en la Planta.
+
+La fecha resuelve exactamente un Periodo abierto ya existente del mismo Servicio;
+no se invoca la apertura automática ni se crea o cambia un Periodo. Antes de
+aceptar la entrada, se verifica que la revisión vigente aprobada tenga su evento
+de aprobación y que todas sus líneas cuenten con sus movimientos iniciales y
+saldos correspondientes. El servicio bloquea Servicio, catálogo, Periodo, línea
+de saldo y actor, suma con `BigDecimal`, inserta el movimiento y actualiza el
+saldo en una transacción. N y R conservan balances independientes.
+
+La acción se encuentra en el detalle de Servicio de `/admin` y `/supervisor`; el
+RelationManager del Servicio es de sólo lectura y lista entradas, no un Kardex.
+El formulario Livewire evita repetir el envío mientras una solicitud está en
+proceso, pero el esquema carece de clave de idempotencia para deduplicar una
+segunda solicitud independiente. Esa limitación queda para MV-067. La concurrencia
+real en MariaDB aislada y la operación manual siguen pendientes.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 

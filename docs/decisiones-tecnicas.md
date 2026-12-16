@@ -1338,6 +1338,36 @@ no equivale a una FK compuesta, por lo que consumidores futuros deben usar esta
 frontera transaccional y no asumir que Eloquent sustituye restricciones físicas
 de MariaDB. La concurrencia MariaDB aislada y la validación manual quedan pendientes.
 
+### MV-065 — entradas operativas de inventario — 2026-12-14
+
+Responsable: usuario responsable del proyecto. La entrada operativa se registra
+por Servicio/Material, sólo después de confirmar la materialización completa de
+la revisión inicial aprobada. No modifica líneas ni cantidades aprobadas. El
+Material debe seguir activo globalmente y habilitado localmente en la Planta del
+Servicio; N y R son identidades separadas. Sólo se permite cantidad positiva de
+hasta tres decimales y el saldo resultante debe caber en `DECIMAL(14,3)`.
+
+La fecha efectiva debe corresponder a exactamente un Periodo `open` ya existente
+del Servicio. No se elige Periodo manualmente y no se crean, abren, cierran ni
+modifican cortes. Se reutiliza `maintenance.inventory.move` junto con `operate()`
+y las reglas de visibilidad/asignación; no se crean permisos. El movimiento
+`entry` y la actualización del saldo son una sola transacción, y el movimiento
+conserva actor, fecha, observaciones, Periodo, saldo previo/posterior e
+`inventory_lifting_line_id = NULL`.
+
+La acción de Filament está en el detalle de Servicio para los paneles existentes;
+el historial correspondiente es de consulta y no implementa un Kardex. La
+petición en curso se bloquea en el formulario, pero no hay clave persistente de
+idempotencia en el esquema: una segunda solicitud nueva se considera una nueva
+entrada válida y esa protección se deja pendiente para MV-067, sin prometer
+deduplicación entre solicitudes.
+
+La lectura de filas y las relaciones entre líneas aprobadas, saldo y movimiento
+se validan en aplicación; las FKs individuales no forman una FK compuesta. Las
+operaciones futuras deben conservar estas validaciones y no asumir que Eloquent
+equivale a restricciones físicas de MariaDB. No se añadió migración ni se tocó
+la base operativa.
+
 ### Dependencias, cronograma y bloqueos reales
 
 Se conservaron IDs, fechas y duraciones del Gantt. Al 2026-12-09 las fechas

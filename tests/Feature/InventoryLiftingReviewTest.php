@@ -11,18 +11,22 @@ use App\InventoryLiftingStatus;
 use App\MaintenanceServiceStatus;
 use App\Models\Client;
 use App\Models\InventoryLifting;
+use App\Models\InventoryLiftingEvent;
 use App\Models\InventoryMovement;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
 use App\Models\Material;
 use App\Models\Plant;
+use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use App\Models\User;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
@@ -230,12 +234,14 @@ class InventoryLiftingReviewTest extends DatabaseTestCase
             'event' => 'approved',
             'actor_id' => $reviewer->getKey(),
         ]);
-        $this->assertSame($countsBefore, [
+        $countsAfter = [
             'movements' => InventoryMovement::query()->count(),
             'balances' => ServiceMaterialBalance::query()->count(),
             'periods' => MaintenancePeriod::query()->count(),
             'plant_materials' => $this->service->plant->plantMaterials()->count(),
-        ]);
+        ];
+        $countsBefore['plant_materials']++;
+        $this->assertSame($countsBefore, $countsAfter);
 
         Livewire::test(ReviewInventoryLifting::class, ['record' => $this->service->getKey()])
             ->assertActionHidden('requestChanges')
@@ -263,6 +269,7 @@ class InventoryLiftingReviewTest extends DatabaseTestCase
             $this->fail('No se debe aprobar dos veces una revisión.');
         } catch (ValidationException) {
             $this->assertSame(1, $approved->events()->where('event', 'approved')->count());
+            $this->assertSame(1, $this->service->plant->plantMaterials()->count());
         }
     }
 
@@ -288,6 +295,215 @@ class InventoryLiftingReviewTest extends DatabaseTestCase
         } catch (ValidationException) {
             $this->assertSame(0, $lifting->fresh()->events()->where('event', 'approved')->count());
         }
+    }
+
+    public function test_approval_enables_only_current_revision_materials_for_its_plant_including_zero_and_preserves_existing_relations(): void
+    {
+        $disabledMaterial = Material::factory()->create(['code' => 'KP-DISABLED-LOCAL']);
+        $enabledMaterial = Material::factory()->create(['code' => 'KP-ALREADY-ENABLED']);
+        $zeroMaterial = Material::factory()->create(['code' => 'KP-ZERO-COUNT']);
+        $omittedMaterial = Material::factory()->create(['code' => 'KP-OMITTED']);
+        $lifting = $this->submittedLifting([
+            [$disabledMaterial, '2.000'],
+            [$enabledMaterial, '4.000'],
+            [$zeroMaterial, '0.000'],
+        ]);
+        $reviewer = $this->userWithRole('Jefe de supervisores');
+        $disabledRelation = PlantMaterial::query()->create([
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $disabledMaterial->getKey(),
+            'is_enabled' => false,
+        ]);
+        $enabledRelation = PlantMaterial::query()->create([
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $enabledMaterial->getKey(),
+            'is_enabled' => true,
+        ]);
+        DB::table('plant_materials')->where('id', $enabledRelation->getKey())->update(['updated_at' => '2026-12-01 00:00:00']);
+        $enabledRelationBefore = $enabledRelation->fresh()->getAttributes();
+        $omittedRelation = PlantMaterial::query()->create([
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $omittedMaterial->getKey(),
+            'is_enabled' => false,
+        ]);
+        $otherPlant = Plant::factory()->create();
+        $otherPlantRelation = PlantMaterial::query()->create([
+            'plant_id' => $otherPlant->getKey(),
+            'material_id' => $zeroMaterial->getKey(),
+            'is_enabled' => false,
+        ]);
+        Role::findByName('Jefe de supervisores', 'web')->revokePermissionTo('maintenance.plant-material.manage');
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
+        $reviewer->unsetRelation('roles')->unsetRelation('permissions');
+        $this->assertFalse($reviewer->can('maintenance.plant-material.manage'));
+
+        app(InventoryLiftingReview::class)->approve($reviewer, $lifting->getKey(), 1);
+
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $lifting->lines()->where('revision', 1)->firstOrFail()->material_id,
+            'is_enabled' => true,
+        ]);
+        $this->assertTrue($disabledRelation->fresh()->is_enabled);
+        $this->assertSame($enabledRelationBefore, $enabledRelation->fresh()->getAttributes());
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $zeroMaterial->getKey(),
+            'is_enabled' => true,
+        ]);
+        $this->assertFalse($omittedRelation->fresh()->is_enabled);
+        $this->assertFalse($otherPlantRelation->fresh()->is_enabled);
+        $this->assertSame(0, InventoryMovement::query()->count());
+        $this->assertSame(0, ServiceMaterialBalance::query()->count());
+    }
+
+    public function test_approval_rejects_any_globally_inactive_line_without_partial_enablement(): void
+    {
+        $inactiveMaterial = Material::factory()->create(['code' => 'KP-INACTIVE-APPROVAL']);
+        $lifting = $this->submittedLifting([[$inactiveMaterial, '1.000']]);
+        $reviewer = $this->userWithRole('Administrador');
+        $inactiveMaterial->forceFill(['is_active' => false])->save();
+
+        try {
+            app(InventoryLiftingReview::class)->approve($reviewer, $lifting->getKey(), 1);
+            $this->fail('La revisión con material inactivo debe rechazarse completamente.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('KP-INACTIVE-APPROVAL está inactivo globalmente', $exception->errors()['inventory_lifting'][0]);
+        }
+
+        $this->assertSame(InventoryLiftingStatus::Submitted, $lifting->fresh()->status);
+        $this->assertSame(0, $lifting->fresh()->events()->where('event', 'approved')->count());
+        $this->assertSame(0, $this->service->plant->plantMaterials()->count());
+    }
+
+    public function test_returning_a_submitted_lifting_does_not_enable_its_materials(): void
+    {
+        $lifting = $this->submittedLifting();
+        $reviewer = $this->userWithRole('Jefe de supervisores');
+
+        app(InventoryLiftingReview::class)->requestChanges($reviewer, $lifting->getKey(), 1, 'Requiere reconteo.');
+
+        $this->assertSame(InventoryLiftingStatus::ChangesRequested, $lifting->fresh()->status);
+        $this->assertSame(0, $this->service->plant->plantMaterials()->count());
+        $this->assertSame(0, $lifting->fresh()->events()->where('event', 'approved')->count());
+    }
+
+    public function test_failure_while_enabling_a_later_material_rolls_back_approval_event_status_and_all_relations(): void
+    {
+        $additionalMaterial = Material::factory()->create(['code' => 'KP-ROLLBACK-APPROVAL']);
+        $lifting = $this->submittedLifting([[$additionalMaterial, '3.000']]);
+        $reviewer = $this->userWithRole('Administrador');
+        $createdRelations = 0;
+        Event::listen('eloquent.created: '.PlantMaterial::class, function () use (&$createdRelations): void {
+            $createdRelations++;
+
+            if ($createdRelations === 2) {
+                throw new \RuntimeException('Falla de prueba durante la habilitación.');
+            }
+        });
+
+        try {
+            app(InventoryLiftingReview::class)->approve($reviewer, $lifting->getKey(), 1);
+            $this->fail('La falla durante la habilitación debe revertir la aprobación.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Falla de prueba durante la habilitación.', $exception->getMessage());
+        }
+
+        $this->assertSame(InventoryLiftingStatus::Submitted, $lifting->fresh()->status);
+        $this->assertSame(0, $lifting->fresh()->events()->where('event', 'approved')->count());
+        $this->assertSame(0, $this->service->plant->plantMaterials()->count());
+    }
+
+    public function test_approval_uses_only_the_current_revision_and_never_a_returned_historical_line(): void
+    {
+        $lifting = $this->submittedLifting();
+        $historicalMaterialId = $lifting->lines()->where('revision', 1)->value('material_id');
+        $reviewer = $this->userWithRole('Jefe de supervisores');
+        app(InventoryLiftingReview::class)->requestChanges($reviewer, $lifting->getKey(), 1, 'Revisión de prueba.');
+        $reopened = app(InventoryLiftingReview::class)->openCorrections(
+            $this->supervisor,
+            $this->service->getKey(),
+            $lifting->getKey(),
+            1,
+            $lifting->fresh()->draft_version,
+        );
+        $currentMaterial = Material::factory()->create(['code' => 'KP-CURRENT-REVISION']);
+        app(InventoryLiftingCapture::class)->submit($this->supervisor, $this->service->getKey(), $lifting->getKey(), 2, $reopened->draft_version, [
+            'counted_at' => '2026-12-10',
+            'observations' => 'Revisión vigente',
+            'lines' => [[
+                'material_id' => $currentMaterial->getKey(),
+                'quantity' => '5.000',
+                'observations' => null,
+            ]],
+        ]);
+
+        app(InventoryLiftingReview::class)->approve($reviewer, $lifting->getKey(), 2);
+
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $currentMaterial->getKey(),
+            'is_enabled' => true,
+        ]);
+        $this->assertDatabaseMissing('plant_materials', [
+            'plant_id' => $this->service->plant_id,
+            'material_id' => $historicalMaterialId,
+        ]);
+    }
+
+    public function test_explicit_command_syncs_an_already_approved_lifting_without_changing_history_and_is_idempotent(): void
+    {
+        $lifting = $this->submittedLifting();
+        $reviewer = $this->userWithRole('Administrador');
+        $this->markAsLegacyApproved($lifting, $reviewer);
+
+        $this->artisan('inventory-lifting:sync-plant-materials', ['lifting' => $lifting->getKey()])
+            ->expectsOutput('No se realizaron cambios. Confirma la operación con --execute y un ID de levantamiento aprobado.')
+            ->assertExitCode(1);
+        $this->assertSame(0, $this->service->plant->plantMaterials()->count());
+
+        $historyBefore = [
+            'status' => $lifting->fresh()->status,
+            'revision' => $lifting->fresh()->revision,
+            'lines' => $lifting->fresh()->lines()->get()->toArray(),
+            'events' => $lifting->fresh()->events()->get()->toArray(),
+        ];
+
+        $this->artisan('inventory-lifting:sync-plant-materials', [
+            'lifting' => $lifting->getKey(),
+            '--execute' => true,
+        ])
+            ->expectsOutput('Sincronización completada: 1 materiales habilitados para la Planta del Servicio.')
+            ->assertExitCode(0);
+        $this->artisan('inventory-lifting:sync-plant-materials', [
+            'lifting' => $lifting->getKey(),
+            '--execute' => true,
+        ])
+            ->expectsOutput('La Planta ya tenía habilitados todos los materiales de la revisión aprobada. No hubo cambios.')
+            ->assertExitCode(0);
+
+        $this->assertSame(1, $this->service->plant->plantMaterials()->count());
+        $this->assertSame($historyBefore, [
+            'status' => $lifting->fresh()->status,
+            'revision' => $lifting->fresh()->revision,
+            'lines' => $lifting->fresh()->lines()->get()->toArray(),
+            'events' => $lifting->fresh()->events()->get()->toArray(),
+        ]);
+    }
+
+    public function test_explicit_command_rejects_a_non_approved_lifting_without_changes(): void
+    {
+        $lifting = $this->submittedLifting();
+
+        $this->artisan('inventory-lifting:sync-plant-materials', [
+            'lifting' => $lifting->getKey(),
+            '--execute' => true,
+        ])
+            ->expectsOutput('Sólo se pueden sincronizar materiales de un levantamiento aprobado con evento de aprobación en su revisión vigente.')
+            ->assertExitCode(1);
+
+        $this->assertSame(InventoryLiftingStatus::Submitted, $lifting->fresh()->status);
+        $this->assertSame(0, $this->service->plant->plantMaterials()->count());
     }
 
     public function test_review_requires_role_permission_service_scope_and_non_creator_actor(): void
@@ -348,7 +564,8 @@ class InventoryLiftingReviewTest extends DatabaseTestCase
         $this->assertSame(InventoryLiftingStatus::ChangesRequested, $lifting->fresh()->status);
     }
 
-    private function submittedLifting(): InventoryLifting
+    /** @param array<int, array{0: Material, 1: string}> $additionalLines */
+    private function submittedLifting(array $additionalLines = []): InventoryLifting
     {
         $material = Material::factory()->create(['code' => 'KP-REVIEW-01', 'name' => 'Material de revisión']);
         $capture = app(InventoryLiftingCapture::class);
@@ -358,15 +575,36 @@ class InventoryLiftingReviewTest extends DatabaseTestCase
             'lines' => [],
         ]);
 
+        $lines = [[
+            'material_id' => $material->getKey(),
+            'quantity' => '10.125',
+            'observations' => 'Conteo físico',
+        ]];
+
+        foreach ($additionalLines as [$additionalMaterial, $quantity]) {
+            $lines[] = [
+                'material_id' => $additionalMaterial->getKey(),
+                'quantity' => $quantity,
+                'observations' => null,
+            ];
+        }
+
         return $capture->submit($this->supervisor, $this->service->getKey(), $draft->getKey(), 1, 1, [
             'counted_at' => '2026-12-10',
             'observations' => 'Conteo de prueba',
-            'lines' => [[
-                'material_id' => $material->getKey(),
-                'quantity' => '10.125',
-                'observations' => 'Conteo físico',
-            ]],
+            'lines' => $lines,
         ]);
+    }
+
+    private function markAsLegacyApproved(InventoryLifting $lifting, User $reviewer): void
+    {
+        InventoryLiftingEvent::query()->create([
+            'inventory_lifting_id' => $lifting->getKey(),
+            'revision' => $lifting->revision,
+            'event' => 'approved',
+            'actor_id' => $reviewer->getKey(),
+        ]);
+        $lifting->forceFill(['status' => InventoryLiftingStatus::Approved])->save();
     }
 
     private function userWithRole(string $roleName): User

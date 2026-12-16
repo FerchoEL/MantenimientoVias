@@ -104,6 +104,22 @@ eludirla. La FK de origen y su índice único son físicos. Las operaciones futu
 deben además validar estado del Periodo, fechas, autorización, concurrencia y
 vigencia de catálogo. No se alteran `plant_materials` ni sus habilitaciones.
 
+### MV-065 — entradas de inventario — 2026-12-14
+
+No requiere cambios de esquema. Cada entrada crea un `inventory_movements` de
+tipo `entry`, con `inventory_lifting_line_id = NULL`, Periodo existente, actor,
+fecha efectiva, cantidad positiva y snapshots exactos `balance_before` / `balance_after`.
+Actualiza la fila existente de `service_material_balances` identificada por
+Servicio/Material dentro de la misma transacción; no crea saldos para materiales
+fuera del inventario inicial aprobado y materializado. La cantidad y el saldo
+usan `BigDecimal` a escala 3 y respetan `DECIMAL(14,3)`.
+
+La vista de Servicio presenta únicamente entradas en su historial, derivando
+Material y Servicio mediante saldo, y mostrando Periodo, fecha y responsable.
+Los movimientos permanecen inmutables. Las validaciones de pertenencia entre
+Servicio, Periodo, saldo y origen inicial son de aplicación además de las FKs;
+no equivalen a restricciones compuestas de MariaDB.
+
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 
 `MaintenanceActivity` representa la identidad lógica por Servicio y no tiene
