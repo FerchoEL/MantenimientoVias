@@ -1443,3 +1443,20 @@ o material. Agregar idempotencia persistente exige un identificador estable en e
 contrato de cada formulario/solicitud y una restricción de esquema; no se incorpora
 en MV-067 sin decisión funcional específica. La concurrencia row-lock debe probarse
 en MariaDB/InnoDB aislada; la falta de esa instancia deja la prueba de motor pendiente.
+
+## MV-068 — impedir saldos negativos (2026-12-16)
+
+No se requiere cambio de esquema: las columnas de saldo y los tres valores de saldo
+del movimiento son `DECIMAL(14,3) UNSIGNED`. Se conservan las validaciones Eloquent
+de `ServiceMaterialBalance` e `InventoryMovement`, que rechazan negativos y
+desbordamientos con aritmética `BigDecimal`. `InventoryExitRegistration` lee el
+saldo bajo los bloqueos de MV-067 y permite consumirlo exactamente hasta `0.000`,
+pero rechaza cualquier exceso antes de escribir; movimiento y saldo pertenecen a
+la misma transacción. `MaintenanceActivityCapture` delega todos los consumos en
+esa operación, por lo que un material insuficiente revierte el conjunto de la
+captura.
+
+Las columnas `UNSIGNED` y rechazos de SQL directo deben probarse en MariaDB aislada;
+la inspección del esquema físico no sustituye esa prueba. La conexión operativa sólo
+se consultó para `migrate:status`/metadatos, sin migrar ni modificar datos. La suite
+SQLite comprueba contratos de modelo y dominio, no restricciones físicas del motor.

@@ -923,3 +923,13 @@ clave de idempotencia: solicitudes reenviadas no pueden distinguirse de movimien
 legítimos que casualmente comparten datos. No se deduplican por material, fecha o
 cantidad. El bloqueo de filas y orden de locks se deben validar sobre MariaDB/InnoDB;
 las pruebas SQLite no demuestran esas propiedades del motor.
+
+### MV-068 — cantidades no negativas (sin cambios de esquema)
+
+`service_material_balances.quantity` y `inventory_movements.quantity`,
+`balance_before` y `balance_after` permanecen `DECIMAL(14,3) UNSIGNED`. El modelo de
+saldo y el de movimiento validan no negatividad y rango con `BigDecimal`; las
+operaciones de salida calculan bajo bloqueo y no permiten que el resultado sea
+menor que cero. La migración no se modifica ni se agrega una restricción redundante.
+La prueba de escritura negativa mediante SQL directo se ejecuta únicamente en
+MariaDB aislada; SQLite no puede acreditar la restricción física `UNSIGNED`.

@@ -29,10 +29,19 @@ class InventorySchemaMariaDbTest extends MariaDbTestCase
 
     public function test_mariadb_decimal_columns_preserve_three_places_and_reject_negative_storage(): void
     {
-        $balanceColumn = DB::selectOne("SELECT COLUMN_TYPE AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'service_material_balances' AND COLUMN_NAME = 'quantity'");
-        $movementColumn = DB::selectOne("SELECT COLUMN_TYPE AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'inventory_movements' AND COLUMN_NAME = 'quantity'");
-        $this->assertSame('decimal(14,3) unsigned', strtolower($balanceColumn->type));
-        $this->assertSame('decimal(14,3) unsigned', strtolower($movementColumn->type));
+        foreach ([
+            'service_material_balances' => ['quantity'],
+            'inventory_movements' => ['quantity', 'balance_before', 'balance_after'],
+        ] as $table => $columns) {
+            foreach ($columns as $column) {
+                $definition = DB::selectOne(
+                    'SELECT COLUMN_TYPE AS type FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?',
+                    [$table, $column],
+                );
+
+                $this->assertSame('decimal(14,3) unsigned', strtolower($definition->type));
+            }
+        }
 
         $service = MaintenanceService::factory()->create();
         $material = Material::factory()->create();
@@ -60,11 +69,15 @@ class InventorySchemaMariaDbTest extends MariaDbTestCase
             $this->assertSame('2.125', $balance->fresh()->quantity);
         }
 
-        try {
-            DB::table('inventory_movements')->where('id', $movement->id)->update(['quantity' => '-0.001']);
-            $this->fail('MariaDB stored a negative inventory movement quantity.');
-        } catch (QueryException) {
-            $this->assertSame('0.125', $movement->fresh()->quantity);
+        foreach (['quantity', 'balance_before', 'balance_after'] as $column) {
+            $expected = $movement->{$column};
+
+            try {
+                DB::table('inventory_movements')->where('id', $movement->id)->update([$column => '-0.001']);
+                $this->fail("MariaDB stored a negative inventory movement {$column}.");
+            } catch (QueryException) {
+                $this->assertSame($expected, $movement->fresh()->{$column});
+            }
         }
     }
 

@@ -150,6 +150,17 @@ solicitud es otra operación válida y no se deduplica por fecha, material o can
 La concurrencia real de filas InnoDB requiere validación en la MariaDB de pruebas
 aislada; SQLite sólo acredita los flujos transaccionales funcionales.
 
+### MV-068 — saldo no negativo
+
+La protección existente se mantiene en tres capas: el tipo físico
+`DECIMAL(14,3) UNSIGNED` para saldo y saldos de auditoría, validaciones Eloquent con `BigDecimal`
+para impedir cantidades negativas o fuera de rango, y operaciones de dominio que
+leen el saldo bloqueado y rechazan salidas mayores a la existencia antes de crear
+el movimiento. Las escrituras de movimiento y balance se confirman en la misma
+transacción; la captura con varios materiales revierte también actividad/avance si
+algún consumo no puede aplicarse. No se requiere una migración redundante. La
+restricción física y concurrencia deben verificarse en MariaDB/InnoDB aislada.
+
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.
 

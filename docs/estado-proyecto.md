@@ -2812,3 +2812,29 @@ configuró el socket MariaDB aislado en este entorno, por lo que la concurrencia
 real de InnoDB permanece pendiente y no se considera aprobada. Pint y
 `git diff --check` aprobaron. No se ejecutaron migraciones, seeders operativos,
 escrituras en MariaDB operativa, commit ni push.
+
+### MV-068 — bloquear existencias negativas — 2026-12-16
+
+La inspección encontró protecciones ya implementadas: `ServiceMaterialBalance` e
+`InventoryMovement` validan valores no negativos y el límite `DECIMAL(14,3)` con
+`BigDecimal`; `InventoryExitRegistration` vuelve a leer el saldo bajo los bloqueos
+de MV-067 y rechaza un consumo mayor antes de registrar movimiento o cambiar el
+saldo. La salida exacta hasta `0.000` es válida. La captura diaria delega cada
+consumo en el mismo servicio y su transacción revierte actividad, avance y salidas
+previas si falla cualquiera de los materiales. La consulta de solo lectura del
+esquema MariaDB confirmó saldo, cantidad y ambos saldos auditables como
+`DECIMAL(14,3) UNSIGNED`; no fue necesaria una migración. Se actualizaron pruebas,
+no código productivo.
+
+Pruebas dirigidas SQLite `:memory:`: 113 pruebas, 105 aprobadas, 8 omitidas y 641
+aserciones, sin fallos. Se cubren exceso, consumo exacto y saldo cero, cantidad
+fraccionaria, material sin saldo propio aunque otro Servicio lo tenga, aislamiento
+N/R, atomicidad mult material, validación del modelo, entradas, materialización y
+captura. La suite completa SQLite: 704 pruebas, 688 aprobadas, 16 omitidas, 0
+fallidas y 4,072 aserciones (código 0). Las ocho omisiones dirigidas son dos de
+esquema físico y seis de concurrencia MariaDB; en la suite se agregan siete de
+concurrencia de Periodos y una prueba WebP no disponible. Pint y `git diff --check`
+aprobaron. No se ejecutaron migraciones ni escrituras de prueba sobre MariaDB
+operativa. La escritura negativa SQL y las pruebas concurrentes permanecen
+pendientes de ejecutar en MariaDB/InnoDB aislada; la inspección de tipo no sustituye
+esa validación.

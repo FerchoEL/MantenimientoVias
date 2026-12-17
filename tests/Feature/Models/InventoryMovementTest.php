@@ -101,8 +101,18 @@ class InventoryMovementTest extends DatabaseTestCase
         $this->expectValidation($this->movement($balance, $period, $actor, [
             'quantity' => '-0.001',
             'balance_before' => '0.000',
-            'balance_after' => '-0.001',
+            'balance_after' => '0.000',
         ]), 'quantity');
+        $this->expectValidation($this->movement($balance, $period, $actor, [
+            'quantity' => '1.000',
+            'balance_before' => '-0.001',
+            'balance_after' => '0.999',
+        ]), 'balance_before');
+        $this->expectValidation($this->movement($balance, $period, $actor, [
+            'quantity' => '1.000',
+            'balance_before' => '0.000',
+            'balance_after' => '-0.001',
+        ]), 'balance_after');
         $this->expectValidation($this->movement($balance, $period, $actor, [
             'quantity' => '1.1234',
             'balance_before' => '0.000',

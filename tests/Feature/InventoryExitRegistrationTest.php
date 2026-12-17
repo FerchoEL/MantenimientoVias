@@ -113,6 +113,61 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame(1, $service->inventoryMovements()->count());
     }
 
+    public function test_exact_consumption_leaves_zero_and_records_one_exit(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('50.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+
+        $movement = $this->register($supervisor, $service, $activity, $material, '50.000');
+
+        $this->assertSame('50.000', $movement->balance_before);
+        $this->assertSame('50.000', $movement->quantity);
+        $this->assertSame('0.000', $movement->balance_after);
+        $this->assertSame('0.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
+    }
+
+    public function test_zero_balance_cannot_be_consumed(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('0.000');
+        $activity = $this->activity($service, $supervisor);
+
+        $this->expectValidationField('quantity', fn () => $this->register($supervisor, $service, $activity, $material, '0.001'));
+
+        $this->assertSame('0.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_fractional_exit_rejects_one_thousandth_over_stock_and_accepts_exact_stock(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('1.250');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+
+        $this->expectValidationField('quantity', fn () => $this->register($supervisor, $service, $activity, $material, '1.251'));
+        $movement = $this->register($supervisor, $service, $activity, $material, '1.250');
+
+        $this->assertSame('1.250', $movement->balance_before);
+        $this->assertSame('1.250', $movement->quantity);
+        $this->assertSame('0.000', $movement->balance_after);
+        $this->assertSame('0.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(1, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
+    }
+
+    public function test_material_with_stock_on_another_service_cannot_be_consumed_without_its_own_balance(): void
+    {
+        $sharedMaterial = Material::factory()->create();
+        [$service, , $supervisor, $reviewer] = $this->materializedService('5.000');
+        $plant = $service->plant;
+        [$otherService] = $this->materializedService('10.000', $sharedMaterial, [], $supervisor, $reviewer, $plant);
+        $activity = $this->activity($service, $supervisor);
+
+        $this->expectValidationField('material_id', fn () => $this->register($supervisor, $service, $activity, $sharedMaterial, '1.000'));
+
+        $this->assertNull($service->serviceMaterialBalances()->where('material_id', $sharedMaterial->getKey())->first());
+        $this->assertSame('10.000', $otherService->serviceMaterialBalances()->where('material_id', $sharedMaterial->getKey())->value('quantity'));
+        $this->assertSame(0, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
+    }
+
     public function test_zero_negative_overprecision_and_out_of_range_quantities_are_rejected(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('10.000');
