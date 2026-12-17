@@ -9,6 +9,7 @@ use App\Filament\Resources\MaintenanceServices\Pages\ReviewInventoryLifting;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\FindingsRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryAdjustmentsRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryEntriesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryExitsRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\SupervisorAssignmentsRelationManager;
@@ -452,6 +453,7 @@ class MaintenanceServiceResource extends Resource
             'hallazgos' => FindingsRelationManager::class,
             'entradas' => InventoryEntriesRelationManager::class,
             'salidas' => InventoryExitsRelationManager::class,
+            'ajustes' => InventoryAdjustmentsRelationManager::class,
             'supervisores' => SupervisorAssignmentsRelationManager::class,
         ];
     }

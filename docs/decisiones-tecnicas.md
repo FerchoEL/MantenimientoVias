@@ -1460,3 +1460,25 @@ Las columnas `UNSIGNED` y rechazos de SQL directo deben probarse en MariaDB aisl
 la inspección del esquema físico no sustituye esa prueba. La conexión operativa sólo
 se consultó para `migrate:status`/metadatos, sin migrar ni modificar datos. La suite
 SQLite comprueba contratos de modelo y dominio, no restricciones físicas del motor.
+
+## MV-069 — ajustes autorizados de inventario (2026-12-17)
+
+Referencia: solicitud «K&P GROUP — MV-069 — Implementar ajustes autorizados de
+inventario», apartados 4–9. Sólo Administrador y Jefe de supervisores con el
+permiso existente `maintenance.inventory.adjust` pueden registrar incrementos o
+disminuciones; Supervisor no opera ajustes. Cada ajuste exige motivo no vacío,
+material activo y habilitado en la Planta, saldo preexistente derivado del
+inventario inicial aplicado, Servicio/Planta/Cliente activos y fecha dentro de un
+Periodo abierto existente. La fecha resuelve el Periodo automáticamente. Se
+actualiza exclusivamente el saldo del Servicio/Material mediante `BigDecimal`,
+bajo transacción y bloqueo del Servicio/saldo de MV-067; `adjustment_out` no puede
+dejar saldo negativo y puede terminar en cero. El movimiento conserva cantidad
+positiva, tipo, actor, fecha, Periodo, motivo y saldos anterior/posterior; no se
+vincula artificialmente a actividad y no se modifica ni elimina historial.
+
+No se agrega clave de idempotencia persistente porque el esquema no define un
+identificador estable de solicitud; dos ajustes con mismos datos pueden ser
+operaciones legítimas y se conservan como movimientos distintos. La interfaz
+Filament evita envíos duplicados mientras la petición Livewire procesa, pero un
+reenvío posterior requiere una nueva evaluación del operador. No se modifica el
+esquema ni los permisos existentes.

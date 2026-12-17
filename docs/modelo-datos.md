@@ -933,3 +933,15 @@ operaciones de salida calculan bajo bloqueo y no permiten que el resultado sea
 menor que cero. La migración no se modifica ni se agrega una restricción redundante.
 La prueba de escritura negativa mediante SQL directo se ejecuta únicamente en
 MariaDB aislada; SQLite no puede acreditar la restricción física `UNSIGNED`.
+
+### MV-069 — ajustes (sin cambios de esquema)
+
+Los ajustes reutilizan `inventory_movements` y `service_material_balances`; no se
+agregan columnas ni tablas. `adjustment_in` y `adjustment_out` guardan una cantidad
+positiva exacta de hasta tres decimales, saldo previo/posterior, Periodo, fecha
+efectiva, actor y motivo obligatorio. `maintenance_activity_id` y
+`inventory_lifting_line_id` son nulos. El cálculo y la actualización del saldo
+existente son atómicos y están acotados al Servicio y Material indicados. Los
+movimientos permanecen inmutables; una corrección se expresa con un movimiento
+compensatorio nuevo. No existe clave persistente de idempotencia para distinguir
+un reenvío de dos ajustes legítimos idénticos; no se deduplican por heurística.

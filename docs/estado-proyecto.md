@@ -2838,3 +2838,35 @@ aprobaron. No se ejecutaron migraciones ni escrituras de prueba sobre MariaDB
 operativa. La escritura negativa SQL y las pruebas concurrentes permanecen
 pendientes de ejecutar en MariaDB/InnoDB aislada; la inspección de tipo no sustituye
 esa validación.
+
+### MV-069 — ajustes autorizados de inventario — 2026-12-17
+
+Implementado `InventoryAdjustmentRegistration` y la sección «Ajustes de inventario»
+en el detalle del Servicio para `/admin` y `/supervisor`. Administrador/Jefe con
+`maintenance.inventory.adjust` pueden registrar incremento o disminución; el
+servicio vuelve a verificar rol, permiso, acceso y vigencia del Servicio, estado
+de Planta/Cliente, material activo y habilitado, inventario inicial materializado,
+saldo propio y Periodo abierto resuelto por fecha. El motivo es obligatorio y se
+recorta; cantidades y saldos se calculan con `BigDecimal`. Movimiento y saldo se
+guardan atómicamente bajo el bloqueo transaccional existente, sin actividad
+asociada ni cambios de esquema. Los movimientos no se editan ni eliminan. El
+historial es de sólo lectura; Supervisor no recibe la acción de ajuste, aunque
+puede consultar el historial cuando sus permisos actuales lo permitan.
+
+Pruebas dirigidas: `InventoryAdjustmentRegistrationTest` 13/13 (67 aserciones),
+`InventoryEntryRegistrationTest` 17/17 (107), `InventoryExitRegistrationTest`
+25/25 (148) e `InventoryInitialMaterializationTest` 10/10 (83); Pint y
+`git diff --check` aprobaron. Suite completa SQLite `:memory:`: 718 pruebas,
+701 aprobadas, 17 omitidas, ninguna fallida y 4,139 aserciones (código 0). Las
+pruebas de concurrencia MariaDB aislada se omitieron por falta del socket aislado;
+el caso ajuste/entrada está añadido a esa batería, pero la serialización real de
+InnoDB permanece pendiente. No se ejecutaron migraciones ni escrituras en la base
+operativa; no se hizo commit ni push.
+
+Pendientes para validación manual: comprobar el modal y el historial en ambos
+paneles con Administrador/Jefe y comprobar que Supervisor sólo consulta. La
+interfaz no usa clave persistente de idempotencia: dos ajustes idénticos pueden
+ser legítimos y se registran separadamente; el envío repetido después de terminar
+una petición requerirá confirmación operativa. No se considera validada la
+concurrencia de MariaDB hasta ejecutar las pruebas con una instancia InnoDB
+aislada.

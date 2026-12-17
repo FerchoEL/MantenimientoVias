@@ -123,6 +123,33 @@ class InventoryConcurrencyMariaDbTest extends MariaDbTestCase
         $this->assertSame('90.000', $movements[1]->balance_after);
     }
 
+    public function test_concurrent_adjustment_and_entry_preserve_both_balance_changes(): void
+    {
+        $material = Material::factory()->create();
+        $context = $this->serviceWithApprovedInventory([[$material, '100.000']]);
+
+        $results = $this->runConcurrent([$context['service']->getKey()], [
+            $this->operation('entry', $context, ['material_id' => $material->getKey(), 'quantity' => '30.000']),
+            $this->operation('adjustment', $context, [
+                'material_id' => $material->getKey(),
+                'movement_type' => InventoryMovementType::AdjustmentOut->value,
+                'quantity' => '40.000',
+            ]),
+        ]);
+
+        $balance = $context['service']->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail();
+        $movements = $balance->movements()
+            ->whereIn('type', [InventoryMovementType::Entry->value, InventoryMovementType::AdjustmentOut->value])
+            ->orderBy('id')
+            ->get();
+
+        $this->assertSame(['ok', 'ok'], $results);
+        $this->assertSame('90.000', $balance->quantity);
+        $this->assertCount(2, $movements);
+        $this->assertSame($movements[0]->balance_after, $movements[1]->balance_before);
+        $this->assertSame('90.000', $movements[1]->balance_after);
+    }
+
     public function test_concurrent_materialization_applies_each_approved_line_once(): void
     {
         $material = Material::factory()->create();
@@ -240,6 +267,8 @@ try {
         app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], '2026-12-12');
     } elseif ($operation['type'] === 'exit') {
         app(App\InventoryExitRegistration::class)->register($actor, $serviceId, (int) $operation['activity_id'], (int) $operation['material_id'], $operation['quantity'], '2026-12-12');
+    } elseif ($operation['type'] === 'adjustment') {
+        app(App\InventoryAdjustmentRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['movement_type'], $operation['quantity'], '2026-12-12', 'Prueba de ajuste concurrente.');
     } elseif ($operation['type'] === 'materialize') {
         app(App\InventoryInitialMaterialization::class)->materialize($actor, $serviceId);
     } else {

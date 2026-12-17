@@ -321,3 +321,17 @@ degradado. Las asignaciones se administran en la vista o edición de un Servicio
 en «Supervisores asignados», con supervisor existente, vigencia y finalización
 histórica (`active=false` o fecha final); el modelo conserva sus validaciones y
 prohíbe eliminarlas.
+
+## MV-069 — ajustes autorizados de inventario
+
+`InventoryAdjustmentRegistration` registra `adjustment_in` y `adjustment_out`
+únicamente sobre el saldo existente de Servicio/Material. Revalida que el actor
+sea Administrador o Jefe de supervisores con `maintenance.inventory.adjust`, que
+el Servicio, Planta y Cliente estén activos, que el material esté activo y
+habilitado, que el inventario inicial esté aplicado y que la fecha pertenezca a
+un Periodo abierto existente. En la misma transacción, con el bloqueo por Servicio
+de MV-067, calcula el saldo con `BigDecimal`, crea un movimiento inmutable con
+responsable, fecha, Periodo y motivo, y actualiza el saldo; no asocia actividad ni
+modifica otros Servicios. La sección de ajustes es un Relation Manager de sólo
+lectura con acción de cabecera en el detalle del Servicio; Supervisor conserva
+sólo la consulta si los permisos existentes la permiten.
