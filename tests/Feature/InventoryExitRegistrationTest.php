@@ -89,6 +89,19 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame(3, $service->inventoryMovements()->count());
     }
 
+    public function test_identical_exit_data_is_not_deduplicated_without_a_persistent_operation_key(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+
+        $first = $this->register($supervisor, $service, $activity, $material, '1.000');
+        $second = $this->register($supervisor, $service, $activity, $material, '1.000');
+
+        $this->assertNotSame($first->getKey(), $second->getKey());
+        $this->assertSame('18.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(2, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
+    }
+
     public function test_insufficient_stock_rejects_the_exit_without_partial_writes(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('10.000');
@@ -328,8 +341,8 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
             ->set('mountedActions.0.data.completion', 'completed')
             ->set('mountedActions.0.data.deviation_reason', 'Reparación no programada.')
             ->set('mountedActions.0.data.materials_used', [
-                ['material_id' => $firstMaterial->getKey(), 'quantity' => '1.250', 'observations' => 'Primer consumo.'],
                 ['material_id' => $secondMaterial->getKey(), 'quantity' => '2.500', 'observations' => 'Segundo consumo.'],
+                ['material_id' => $firstMaterial->getKey(), 'quantity' => '1.250', 'observations' => 'Primer consumo.'],
             ])
             ->callMountedAction()
             ->assertHasNoFormErrors();

@@ -127,9 +127,28 @@ En ambos paneles, el encabezado del Relation Manager «Salidas de inventario» o
 «Registrar salida de material» sólo cuando el usuario puede operar en ese Servicio.
 El historial muestra actividad, material, cantidad, Periodo, actor y observaciones;
 no permite editar ni eliminar movimientos. Se reutiliza
-`maintenance.inventory.move`. La protección concurrente implementada corresponde
-a esta salida individual; idempotencia general y reglas transaccionales comunes
-quedan para MV-067, y las restricciones físicas generales para MV-068.
+`maintenance.inventory.move`. La seguridad concurrente se consolida en MV-067;
+entradas y salidas no tienen una clave persistente de idempotencia y dos solicitudes
+independientes con los mismos datos se consideran movimientos distintos.
+
+### MV-067 — concurrencia de inventario
+
+Las escrituras canónicas de materialización, entrada, salida y captura que genera
+salidas usan transacciones. Materialización, entradas y salidas bloquean primero
+la fila del Servicio; las entradas/salidas bloquean además el saldo Servicio/Material
+antes de leerlo y calcular el nuevo valor. La materialización conserva la unicidad
+por línea aprobada. En operaciones por varios materiales, líneas y balances se
+procesan con orden estable por material; captura ordena también sus consumos.
+Las transacciones SQL reintentan conflictos transitorios donde la operación es
+repetible sin efectos externos. Al agotarse los reintentos, el conflicto se informa
+con un mensaje de validación, sin mostrar SQL al operador. La captura con evidencias
+no reintenta la operación completa porque incluye almacenamiento de archivos.
+
+La garantía de materialización inicial es idempotente por la línea aprobada. Las
+entradas y salidas no poseen identificador persistente de operación; repetir una
+solicitud es otra operación válida y no se deduplica por fecha, material o cantidad.
+La concurrencia real de filas InnoDB requiere validación en la MariaDB de pruebas
+aislada; SQLite sólo acredita los flujos transaccionales funcionales.
 
 ## Evidencia
 Validar tipo/tamaño según parámetros a decidir; corrección de orientación, máximo aproximado 1920 píxeles en el lado largo, WebP ~80%, miniatura. Persistir rutas/metadatos, no blob en MariaDB. La documentación no fija tamaño máximo exacto ni extensiones.

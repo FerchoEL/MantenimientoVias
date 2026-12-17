@@ -91,6 +91,19 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame(3, InventoryMovement::query()->count());
     }
 
+    public function test_identical_entry_data_is_not_deduplicated_without_a_persistent_operation_key(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('100.000');
+        $registration = app(InventoryEntryRegistration::class);
+
+        $first = $registration->register($supervisor, $service->getKey(), $material->getKey(), '20.000', '2026-12-12');
+        $second = $registration->register($supervisor, $service->getKey(), $material->getKey(), '20.000', '2026-12-12');
+
+        $this->assertNotSame($first->getKey(), $second->getKey());
+        $this->assertSame('140.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(2, $service->inventoryEntries()->count());
+    }
+
     public function test_zero_balance_from_the_initial_lifting_can_receive_a_positive_entry(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('0.000');

@@ -15,6 +15,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class InventoryInitialMaterialization
 {
@@ -153,16 +154,20 @@ class InventoryInitialMaterialization
             throw ValidationException::withMessages([
                 'inventory_materialization' => 'La solicitud coincidió con otro cambio de inventario. Recarga la revisión antes de continuar.',
             ]);
+        } catch (Throwable $exception) {
+            app(InventoryConcurrencyFailure::class)->rethrowIfTransient($exception, 'inventory_materialization');
         }
     }
 
     /** @return Collection<int, InventoryLiftingLine> */
     private function currentApprovedLines(InventoryLifting $lifting, bool $lock = false): Collection
     {
-        $query = $lifting->lines()->where('revision', $lifting->revision)->orderBy('id');
+        $query = $lifting->lines()->where('revision', $lifting->revision);
 
         if ($lock) {
-            $query->lockForUpdate();
+            $query->orderBy('material_id')->orderBy('id')->lockForUpdate();
+        } else {
+            $query->orderBy('id');
         }
 
         $lines = $query->get();
@@ -206,6 +211,7 @@ class InventoryInitialMaterialization
     {
         $balanceQuery = ServiceMaterialBalance::query()
             ->where('maintenance_service_id', $service->getKey())
+            ->orderBy('material_id')
             ->with(['material', 'movements.initialLiftingLine', 'movements.period']);
 
         if ($lock) {
@@ -217,7 +223,7 @@ class InventoryInitialMaterialization
         $lineMovements = InventoryMovement::query()
             ->whereIn('inventory_lifting_line_id', $lineIds)
             ->with(['balance', 'period', 'initialLiftingLine'])
-            ->when($lock, fn ($query) => $query->lockForUpdate())
+            ->when($lock, fn ($query) => $query->orderBy('inventory_lifting_line_id')->lockForUpdate())
             ->get()
             ->keyBy('inventory_lifting_line_id');
         $allMovements = $balances->flatMap(fn (ServiceMaterialBalance $balance) => $balance->movements);

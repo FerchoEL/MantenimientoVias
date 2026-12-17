@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class InventoryEntryRegistration
 {
@@ -63,100 +64,104 @@ class InventoryEntryRegistration
         $amount = $amount->toScale(3);
         $date = CarbonImmutable::createFromFormat('!Y-m-d', $validated['effective_date'], config('app.timezone'));
 
-        return DB::transaction(function () use ($actor, $serviceId, $materialId, $amount, $date, $validated, $maximum): InventoryMovement {
-            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
-            $plant = Plant::query()->lockForUpdate()->findOrFail($service->plant_id);
-            $client = $plant->client()->lockForUpdate()->firstOrFail();
-            $authenticatedActor = User::query()->lockForUpdate()->findOrFail($actor->getKey());
-            $authenticatedActor->unsetRelation('roles')->unsetRelation('permissions');
+        try {
+            return DB::transaction(function () use ($actor, $serviceId, $materialId, $amount, $date, $validated, $maximum): InventoryMovement {
+                $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+                $plant = Plant::query()->lockForUpdate()->findOrFail($service->plant_id);
+                $client = $plant->client()->lockForUpdate()->firstOrFail();
+                $authenticatedActor = User::query()->lockForUpdate()->findOrFail($actor->getKey());
+                $authenticatedActor->unsetRelation('roles')->unsetRelation('permissions');
 
-            Gate::forUser($authenticatedActor)->authorize('operate', [$service, self::PERMISSION]);
+                Gate::forUser($authenticatedActor)->authorize('operate', [$service, self::PERMISSION]);
 
-            if (! $plant->active || ! $client->active) {
-                throw ValidationException::withMessages([
-                    'service' => 'El Servicio, la Planta y el Cliente deben estar activos para registrar entradas.',
+                if (! $plant->active || ! $client->active) {
+                    throw ValidationException::withMessages([
+                        'service' => 'El Servicio, la Planta y el Cliente deben estar activos para registrar entradas.',
+                    ]);
+                }
+
+                if ($authenticatedActor->hasRole('Supervisor', 'web')
+                    && ! $service->supervisorAssignments()->currentFor($authenticatedActor)->lockForUpdate()->exists()) {
+                    abort(403);
+                }
+
+                $material = Material::query()->lockForUpdate()->find($materialId);
+                $plantMaterial = PlantMaterial::query()
+                    ->where('plant_id', $plant->getKey())
+                    ->where('material_id', $materialId)
+                    ->where('is_enabled', true)
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($material === null || ! $material->is_active || $plantMaterial === null) {
+                    throw ValidationException::withMessages([
+                        'material_id' => 'El material debe estar activo y habilitado para la Planta del Servicio.',
+                    ]);
+                }
+
+                if ($date->lt(CarbonImmutable::instance($service->start_date))
+                    || ($service->end_date !== null && $date->gt(CarbonImmutable::instance($service->end_date)))) {
+                    throw ValidationException::withMessages([
+                        'effective_date' => 'La fecha debe estar dentro de la vigencia del Servicio.',
+                    ]);
+                }
+
+                $periods = $service->periods()
+                    ->whereDate('start_date', '<=', $date->toDateString())
+                    ->whereDate('end_date', '>=', $date->toDateString())
+                    ->lockForUpdate()
+                    ->get();
+
+                if ($periods->count() !== 1 || $periods->first()->status !== MaintenancePeriodStatus::Open) {
+                    throw ValidationException::withMessages([
+                        'effective_date' => 'La fecha debe pertenecer a un Periodo abierto existente del Servicio. No se crearán Periodos automáticamente.',
+                    ]);
+                }
+
+                $period = $periods->first();
+                app(InventoryInitialMaterializationGuard::class)->assertApplied($service);
+
+                $balance = ServiceMaterialBalance::query()
+                    ->where('maintenance_service_id', $service->getKey())
+                    ->where('material_id', $material->getKey())
+                    ->lockForUpdate()
+                    ->first();
+
+                if ($balance === null) {
+                    throw ValidationException::withMessages([
+                        'material_id' => 'El material no tiene un saldo derivado del inventario inicial aplicado para este Servicio.',
+                    ]);
+                }
+
+                $before = BigDecimal::of((string) $balance->quantity)->toScale(3);
+                $after = $before->plus($amount)->toScale(3);
+
+                if ($after->compareTo($maximum) > 0) {
+                    throw ValidationException::withMessages([
+                        'quantity' => 'La entrada excede la capacidad permitida del saldo DECIMAL(14,3).',
+                    ]);
+                }
+
+                $movement = InventoryMovement::query()->create([
+                    'service_material_balance_id' => $balance->getKey(),
+                    'maintenance_period_id' => $period->getKey(),
+                    'inventory_lifting_line_id' => null,
+                    'type' => InventoryMovementType::Entry,
+                    'quantity' => $amount->__toString(),
+                    'balance_before' => $before->__toString(),
+                    'balance_after' => $after->__toString(),
+                    'occurred_at' => $date->startOfDay()->toDateTimeString(),
+                    'performed_by' => $authenticatedActor->getKey(),
+                    'reason' => $validated['observations'],
                 ]);
-            }
 
-            if ($authenticatedActor->hasRole('Supervisor', 'web')
-                && ! $service->supervisorAssignments()->currentFor($authenticatedActor)->lockForUpdate()->exists()) {
-                abort(403);
-            }
+                $balance->quantity = $after->__toString();
+                $balance->save();
 
-            $material = Material::query()->lockForUpdate()->find($materialId);
-            $plantMaterial = PlantMaterial::query()
-                ->where('plant_id', $plant->getKey())
-                ->where('material_id', $materialId)
-                ->where('is_enabled', true)
-                ->lockForUpdate()
-                ->first();
-
-            if ($material === null || ! $material->is_active || $plantMaterial === null) {
-                throw ValidationException::withMessages([
-                    'material_id' => 'El material debe estar activo y habilitado para la Planta del Servicio.',
-                ]);
-            }
-
-            if ($date->lt(CarbonImmutable::instance($service->start_date))
-                || ($service->end_date !== null && $date->gt(CarbonImmutable::instance($service->end_date)))) {
-                throw ValidationException::withMessages([
-                    'effective_date' => 'La fecha debe estar dentro de la vigencia del Servicio.',
-                ]);
-            }
-
-            $periods = $service->periods()
-                ->whereDate('start_date', '<=', $date->toDateString())
-                ->whereDate('end_date', '>=', $date->toDateString())
-                ->lockForUpdate()
-                ->get();
-
-            if ($periods->count() !== 1 || $periods->first()->status !== MaintenancePeriodStatus::Open) {
-                throw ValidationException::withMessages([
-                    'effective_date' => 'La fecha debe pertenecer a un Periodo abierto existente del Servicio. No se crearán Periodos automáticamente.',
-                ]);
-            }
-
-            $period = $periods->first();
-            app(InventoryInitialMaterializationGuard::class)->assertApplied($service);
-
-            $balance = ServiceMaterialBalance::query()
-                ->where('maintenance_service_id', $service->getKey())
-                ->where('material_id', $material->getKey())
-                ->lockForUpdate()
-                ->first();
-
-            if ($balance === null) {
-                throw ValidationException::withMessages([
-                    'material_id' => 'El material no tiene un saldo derivado del inventario inicial aplicado para este Servicio.',
-                ]);
-            }
-
-            $before = BigDecimal::of((string) $balance->quantity)->toScale(3);
-            $after = $before->plus($amount)->toScale(3);
-
-            if ($after->compareTo($maximum) > 0) {
-                throw ValidationException::withMessages([
-                    'quantity' => 'La entrada excede la capacidad permitida del saldo DECIMAL(14,3).',
-                ]);
-            }
-
-            $movement = InventoryMovement::query()->create([
-                'service_material_balance_id' => $balance->getKey(),
-                'maintenance_period_id' => $period->getKey(),
-                'inventory_lifting_line_id' => null,
-                'type' => InventoryMovementType::Entry,
-                'quantity' => $amount->__toString(),
-                'balance_before' => $before->__toString(),
-                'balance_after' => $after->__toString(),
-                'occurred_at' => $date->startOfDay()->toDateTimeString(),
-                'performed_by' => $authenticatedActor->getKey(),
-                'reason' => $validated['observations'],
-            ]);
-
-            $balance->quantity = $after->__toString();
-            $balance->save();
-
-            return $movement;
-        }, attempts: 3);
+                return $movement;
+            }, attempts: 3);
+        } catch (Throwable $exception) {
+            app(InventoryConcurrencyFailure::class)->rethrowIfTransient($exception);
+        }
     }
 }

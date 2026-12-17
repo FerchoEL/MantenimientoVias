@@ -908,3 +908,18 @@ no crea Periodos ni sobrescribe balances/movimientos previos. Una aplicación
 completa y consistente se reconoce como ya aplicada; cualquier aplicación parcial
 o discrepancia bloquea la operación. El permiso
 `maintenance.inventory.lifting.materialize` corresponde a Administrador y Jefe.
+
+### MV-067 — control de concurrencia (sin cambios de esquema)
+
+No se agregan tablas, columnas, índices ni permisos. Las escrituras bloquean la fila
+del Servicio dentro de la transacción y, para entradas/salidas, el saldo único por
+`(maintenance_service_id, material_id)` antes de leer su cantidad. Las capturas con
+varios materiales adquieren sus bloqueos en orden de `material_id`; materialización
+usa la misma secuencia determinística y mantiene única la referencia de cada
+`inventory_lifting_line_id`. Movimiento y saldo se escriben juntos.
+
+La aplicación inicial es repetible por línea aprobada. `entry` y `exit` no tienen
+clave de idempotencia: solicitudes reenviadas no pueden distinguirse de movimientos
+legítimos que casualmente comparten datos. No se deduplican por material, fecha o
+cantidad. El bloqueo de filas y orden de locks se deben validar sobre MariaDB/InnoDB;
+las pruebas SQLite no demuestran esas propiedades del motor.

@@ -1423,3 +1423,23 @@ Periodo/Reporte bloquean MV-080/081+, no MV-063 por sí mismos.
 La actualización consolidada se refleja en `.ai/rules/kpgroup-domain.md` y en
 las secciones afectadas de reglas, arquitectura, modelo y estado. El detalle y la
 clasificación completa constan en `docs/auditoria-modelo-inventarios-por-servicio.md`.
+
+## MV-067 — control concurrente del inventario (2026-12-16)
+
+Se conserva el bloqueo de fila del Servicio como punto de serialización para sus
+operaciones de inventario y el bloqueo del saldo antes de leer/modificar cantidades.
+Las operaciones por varios materiales deben ordenar sus bloqueos por `material_id`;
+la materialización conserva el índice único de `inventory_lifting_line_id` y no
+requiere una migración adicional. Laravel reintenta hasta tres veces transacciones
+SQL de materialización, entrada, salida y captura sin archivos; al agotarse el
+intento, el operador recibe un mensaje de conflicto transitorio y la transacción
+revierte. La transacción con fotos no se reintenta como unidad porque interviene
+almacenamiento externo.
+
+Idempotencia: sólo el inventario inicial está protegido como una misma aplicación
+por Servicio y línea aprobada. Entradas y salidas no contienen clave de operación;
+repetir una petición produce otro movimiento, sin heurísticas por cantidad, fecha
+o material. Agregar idempotencia persistente exige un identificador estable en el
+contrato de cada formulario/solicitud y una restricción de esquema; no se incorpora
+en MV-067 sin decisión funcional específica. La concurrencia row-lock debe probarse
+en MariaDB/InnoDB aislada; la falta de esa instancia deja la prueba de motor pendiente.

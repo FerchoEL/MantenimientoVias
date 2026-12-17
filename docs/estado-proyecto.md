@@ -2790,3 +2790,25 @@ Pendientes: prueba de bloqueos/concurrencia sobre MariaDB aislada y validación
 manual de los paneles. La implementación no incluye clave de idempotencia para
 reintentos independientes ni las defensas generales de MV-067/MV-068; no se
 deduplican solicitudes distintas. No se añadió migración ni permiso.
+
+### MV-067 — control transaccional de concurrencia del inventario — 2026-12-16
+
+Se consolidó el bloqueo por Servicio y saldo Servicio/Material para las escrituras
+de entrada, salida y materialización; las capturas con múltiples consumos ordenan
+los materiales para adquirir bloqueos de forma determinística. Las transacciones
+SQL reintentan conflictos transitorios hasta tres intentos cuando no hay efectos
+externos; agotados los intentos, se comunica un error de validación y se revierte
+la operación. La captura que adjunta fotografías no se reintenta como unidad. No
+se modificó el esquema. Sólo la materialización inicial es idempotente por línea;
+entrada y salida permanecen como operaciones distintas sin clave persistente, y
+no se deduplican por fecha, material o cantidad.
+
+Pruebas dirigidas SQLite aislada: 91 pruebas, 85 aprobadas, 6 omitidas y 532
+aserciones, sin fallos. Suite completa SQLite `:memory:`: 700 pruebas, 684
+aprobadas, 16 omitidas, 0 fallidas y 4,052 aserciones (código de salida 0). Las
+seis pruebas nuevas y nueve pruebas existentes requieren MariaDB/InnoDB aislada;
+una prueba de WebP se omite por capacidad ausente del runtime. No se encontró ni
+configuró el socket MariaDB aislado en este entorno, por lo que la concurrencia
+real de InnoDB permanece pendiente y no se considera aprobada. Pint y
+`git diff --check` aprobaron. No se ejecutaron migraciones, seeders operativos,
+escrituras en MariaDB operativa, commit ni push.

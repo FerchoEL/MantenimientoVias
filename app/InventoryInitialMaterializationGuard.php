@@ -30,10 +30,11 @@ class InventoryInitialMaterializationGuard
             $this->throwUnmaterializedInventory();
         }
 
-        $lines = $lifting->lines()->where('revision', $lifting->revision)->orderBy('id')->lockForUpdate()->get();
+        $lines = $lifting->lines()->where('revision', $lifting->revision)->orderBy('material_id')->orderBy('id')->lockForUpdate()->get();
         $lineIds = $lines->modelKeys();
         $balances = ServiceMaterialBalance::query()
             ->where('maintenance_service_id', $service->getKey())
+            ->orderBy('material_id')
             ->lockForUpdate()
             ->get()
             ->keyBy('material_id');
@@ -41,6 +42,7 @@ class InventoryInitialMaterializationGuard
             ->whereIn('inventory_lifting_line_id', $lineIds)
             ->where('type', InventoryMovementType::Initial->value)
             ->with(['balance', 'period'])
+            ->orderBy('inventory_lifting_line_id')
             ->lockForUpdate()
             ->get()
             ->keyBy('inventory_lifting_line_id');
