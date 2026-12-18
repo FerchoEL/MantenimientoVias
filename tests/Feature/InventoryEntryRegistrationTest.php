@@ -115,6 +115,40 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame('0.125', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
     }
 
+    public function test_general_entries_still_accept_materials_n_and_r_but_do_not_create_missing_balances(): void
+    {
+        $newMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('5.000', $newMaterial, [[$recoveryMaterial, '0.000']]);
+        $registration = app(InventoryEntryRegistration::class);
+        $newEntry = $registration->register($supervisor, $service->getKey(), $newMaterial->getKey(), '1.000', '2026-12-12');
+        $recoveryEntry = $registration->register($supervisor, $service->getKey(), $recoveryMaterial->getKey(), '2.000', '2026-12-12');
+        $unmaterializedRecovery = Material::factory()->create(['type' => MaterialType::Recobro]);
+        PlantMaterial::query()->create([
+            'plant_id' => $service->plant_id,
+            'material_id' => $unmaterializedRecovery->getKey(),
+            'is_enabled' => true,
+        ]);
+
+        $this->expectValidationField('material_id', fn () => $registration->register(
+            $supervisor,
+            $service->getKey(),
+            $unmaterializedRecovery->getKey(),
+            '1.000',
+            '2026-12-12',
+        ));
+
+        $this->assertSame('5.000', $newEntry->balance_before);
+        $this->assertSame('6.000', $newEntry->balance_after);
+        $this->assertSame('0.000', $recoveryEntry->balance_before);
+        $this->assertSame('2.000', $recoveryEntry->balance_after);
+        $this->assertDatabaseMissing('service_material_balances', [
+            'maintenance_service_id' => $service->getKey(),
+            'material_id' => $unmaterializedRecovery->getKey(),
+        ]);
+        $this->assertSame(4, $service->inventoryMovements()->count());
+    }
+
     public function test_zero_negative_overprecision_and_out_of_range_entries_are_rejected_without_writes(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('10.000');

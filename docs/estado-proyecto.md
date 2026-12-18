@@ -2863,6 +2863,37 @@ el caso ajuste/entrada está añadido a esa batería, pero la serialización rea
 InnoDB permanece pendiente. No se ejecutaron migraciones ni escrituras en la base
 operativa; no se hizo commit ni push.
 
+### MV-070 — sustitución con recobro opcional — 2026-12-17
+
+Implementada la captura integrada de «Materiales utilizados» y «Materiales
+recuperados» en actividad diaria y avances. Se conservan salidas `exit` MV-066;
+los recobros R generan entradas `entry` ligadas a la misma actividad, fecha,
+Periodo y actor, reutilizando `InventoryEntryRegistration` con referencia
+opcional compatible con MV-065. Las operaciones mantienen cantidades
+independientes y precisión `DECIMAL(14,3)`; el historial anterior es de sólo
+lectura. No se crearon migraciones, permisos ni flujos de aprobación.
+
+Limitación funcional confirmada: se requiere material R globalmente activo,
+habilitado para la Planta y que el inventario inicial aprobado esté aplicado.
+FIX-MV-070-01 permite que el primer recobro de un R sin fila de saldo cree una
+fila operativa desde `0.000` y registre sólo un movimiento `entry`, dentro de la
+misma transacción. No cambia el levantamiento ni inventa movimiento `initial`.
+Los recobros siguientes incrementan la misma fila; las entradas generales
+MV-065 conservan su requisito de saldo existente. No se habilitan materiales
+durante la captura: los R no habilitados se rechazan sin escrituras y requieren
+la administración existente.
+
+Pruebas dirigidas: `--filter=MaintenanceActivity` 105 aprobadas y 704
+aserciones; `InventoryEntryRegistrationTest` 18/18 (114),
+`InventoryExitRegistrationTest` 34/34 (235), `InventoryAdjustmentRegistrationTest`
+13/13 (67) e `InventoryInitialMaterializationTest` 10/10 (83). Suite completa
+SQLite aislada `:memory:`: 729 pruebas, 711 aprobadas, 18 omitidas, ninguna
+fallida y 4,233 aserciones. La prueba de concurrencia para dos primeros recobros
+se agregó a la batería MariaDB, pero quedó omitida por no existir socket aislado;
+la serialización real de InnoDB permanece pendiente. No se consultó ni modificó
+la base operativa. Validación manual de los formularios y ambos paneles sigue
+pendiente.
+
 Pendientes para validación manual: comprobar el modal y el historial en ambos
 paneles con Administrador/Jefe y comprobar que Supervisor sólo consulta. La
 interfaz no usa clave persistente de idempotencia: dos ajustes idénticos pueden

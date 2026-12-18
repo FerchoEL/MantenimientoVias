@@ -54,7 +54,6 @@ class InventoryInitialMaterializationGuard
             ->count();
 
         if ($lines->isEmpty()
-            || $balances->count() !== $lines->count()
             || $movements->count() !== $lines->count()
             || $serviceInitialMovementCount !== $lines->count()
             || $firstPeriod === null) {

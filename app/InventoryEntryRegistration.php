@@ -30,13 +30,16 @@ class InventoryEntryRegistration
         string $quantity,
         string $effectiveDate,
         ?string $observations = null,
+        ?int $activityId = null,
     ): InventoryMovement {
         $validated = Validator::make([
+            'activity_id' => $activityId,
             'material_id' => $materialId,
             'quantity' => $quantity,
             'effective_date' => $effectiveDate,
             'observations' => $observations,
         ], [
+            'activity_id' => ['nullable', 'integer', 'min:1'],
             'material_id' => ['required', 'integer', 'min:1'],
             'quantity' => ['required', 'numeric', 'decimal:0,3'],
             'effective_date' => ['required', 'date_format:Y-m-d'],
@@ -85,6 +88,17 @@ class InventoryEntryRegistration
                     abort(403);
                 }
 
+                $activity = null;
+                if ($validated['activity_id'] !== null) {
+                    $activity = $service->activities()->lockForUpdate()->find($validated['activity_id']);
+
+                    if ($activity === null || ! in_array($activity->status, ['pending', 'in_progress'], true) || $activity->cancelled_at !== null) {
+                        throw ValidationException::withMessages([
+                            'activity_id' => 'Seleccione una actividad vigente del Servicio que admita recobros.',
+                        ]);
+                    }
+                }
+
                 $material = Material::query()->lockForUpdate()->find($materialId);
                 $plantMaterial = PlantMaterial::query()
                     ->where('plant_id', $plant->getKey())
@@ -95,7 +109,17 @@ class InventoryEntryRegistration
 
                 if ($material === null || ! $material->is_active || $plantMaterial === null) {
                     throw ValidationException::withMessages([
-                        'material_id' => 'El material debe estar activo y habilitado para la Planta del Servicio.',
+                        'material_id' => $activity === null
+                            ? 'El material debe estar activo y habilitado para la Planta del Servicio.'
+                            : ($material !== null && ! $material->is_active
+                                ? 'El material recuperado está inactivo globalmente y no puede registrarse.'
+                                : 'El material recuperado aún no está habilitado para la Planta. No se habilitó automáticamente; solicite su habilitación por el proceso autorizado.'),
+                    ]);
+                }
+
+                if ($activity !== null && $material->type !== MaterialType::Recobro) {
+                    throw ValidationException::withMessages([
+                        'materials_recovered' => 'El material recuperado debe estar clasificado como Recobro (R).',
                     ]);
                 }
 
@@ -128,9 +152,21 @@ class InventoryEntryRegistration
                     ->first();
 
                 if ($balance === null) {
-                    throw ValidationException::withMessages([
-                        'material_id' => 'El material no tiene un saldo derivado del inventario inicial aplicado para este Servicio.',
-                    ]);
+                    if ($activity === null) {
+                        throw ValidationException::withMessages([
+                            'material_id' => 'El material no tiene un saldo derivado del inventario inicial aplicado para este Servicio.',
+                        ]);
+                    }
+
+                    $balance = $service->serviceMaterialBalances()->firstOrCreate(
+                        ['material_id' => $material->getKey()],
+                        ['quantity' => '0.000'],
+                    );
+
+                    $balance = ServiceMaterialBalance::query()
+                        ->whereKey($balance->getKey())
+                        ->lockForUpdate()
+                        ->firstOrFail();
                 }
 
                 $before = BigDecimal::of((string) $balance->quantity)->toScale(3);
@@ -145,6 +181,7 @@ class InventoryEntryRegistration
                 $movement = InventoryMovement::query()->create([
                     'service_material_balance_id' => $balance->getKey(),
                     'maintenance_period_id' => $period->getKey(),
+                    'maintenance_activity_id' => $activity?->getKey(),
                     'inventory_lifting_line_id' => null,
                     'type' => InventoryMovementType::Entry,
                     'quantity' => $amount->__toString(),

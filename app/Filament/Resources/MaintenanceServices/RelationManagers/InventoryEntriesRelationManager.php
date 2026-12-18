@@ -45,6 +45,7 @@ class InventoryEntriesRelationManager extends RelationManager
                 'balance.material.unit',
                 'period',
                 'performer',
+                'activity',
             ])->where('type', InventoryMovementType::Entry->value)
                 ->orderByDesc('occurred_at')
                 ->orderByDesc('id'))
@@ -55,6 +56,7 @@ class InventoryEntriesRelationManager extends RelationManager
                 TextColumn::make('quantity')->label('Cantidad')->numeric(decimalPlaces: 3),
                 TextColumn::make('balance.material.unit.symbol')->label('Unidad'),
                 TextColumn::make('period.start_date')->label('Periodo')->formatStateUsing(fn (mixed $state, InventoryMovement $record): string => $record->period->start_date->format('d/m/Y').' – '.$record->period->end_date->format('d/m/Y')),
+                TextColumn::make('activity.concept_name')->label('Actividad de origen')->placeholder('Entrada general')->wrap(),
                 TextColumn::make('performer.name')->label('Registró'),
                 TextColumn::make('reason')->label('Observaciones')->wrap()->placeholder('Sin observaciones'),
             ])

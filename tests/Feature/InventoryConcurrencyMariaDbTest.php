@@ -8,6 +8,7 @@ use App\InventoryLiftingReview;
 use App\InventoryMovementType;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
+use App\MaterialType;
 use App\Models\Client;
 use App\Models\InventoryLifting;
 use App\Models\InventoryMovement;
@@ -19,6 +20,7 @@ use App\Models\MaintenanceServiceSupervisor;
 use App\Models\MaintenanceUnit;
 use App\Models\Material;
 use App\Models\Plant;
+use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use App\Models\TrackSwitch;
 use App\Models\User;
@@ -100,6 +102,41 @@ class InventoryConcurrencyMariaDbTest extends MariaDbTestCase
         $this->assertSame('120.000', $entries[0]->balance_after);
         $this->assertSame('120.000', $entries[1]->balance_before);
         $this->assertSame('140.000', $entries[1]->balance_after);
+    }
+
+    public function test_two_concurrent_first_recoveries_create_one_service_balance(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        $context = $this->serviceWithApprovedInventory([[$initialMaterial, '10.000']]);
+        $activity = $this->activity($context['service'], $context['supervisor']);
+        PlantMaterial::query()->create([
+            'plant_id' => $context['service']->plant_id,
+            'material_id' => $recoveryMaterial->getKey(),
+            'is_enabled' => true,
+        ]);
+
+        $base = $this->operation('recovery-entry', $context, [
+            'actor_id' => $context['supervisor']->getKey(),
+            'activity_id' => $activity->getKey(),
+            'material_id' => $recoveryMaterial->getKey(),
+        ]);
+        $results = $this->runConcurrent([$context['service']->getKey()], [
+            [...$base, 'quantity' => '1.250'],
+            [...$base, 'quantity' => '2.375'],
+        ]);
+
+        $balance = $context['service']->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->firstOrFail();
+        $entries = $balance->movements()->where('type', InventoryMovementType::Entry->value)->orderBy('id')->get();
+
+        $this->assertSame(['ok', 'ok'], $results);
+        $this->assertSame(1, $context['service']->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->count());
+        $this->assertSame('3.625', $balance->quantity);
+        $this->assertCount(2, $entries);
+        $this->assertSame('0.000', $entries[0]->balance_before);
+        $this->assertSame('1.250', $entries[0]->balance_after);
+        $this->assertSame('1.250', $entries[1]->balance_before);
+        $this->assertSame('3.625', $entries[1]->balance_after);
     }
 
     public function test_concurrent_entry_and_exit_preserve_the_same_final_balance_in_either_order(): void
@@ -265,6 +302,8 @@ try {
     $serviceId = (int) $operation['service_id'];
     if ($operation['type'] === 'entry') {
         app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], '2026-12-12');
+    } elseif ($operation['type'] === 'recovery-entry') {
+        app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], '2026-12-12', null, (int) $operation['activity_id']);
     } elseif ($operation['type'] === 'exit') {
         app(App\InventoryExitRegistration::class)->register($actor, $serviceId, (int) $operation['activity_id'], (int) $operation['material_id'], $operation['quantity'], '2026-12-12');
     } elseif ($operation['type'] === 'adjustment') {

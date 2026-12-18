@@ -945,3 +945,28 @@ existente son atómicos y están acotados al Servicio y Material indicados. Los
 movimientos permanecen inmutables; una corrección se expresa con un movimiento
 compensatorio nuevo. No existe clave persistente de idempotencia para distinguir
 un reenvío de dos ajustes legítimos idénticos; no se deduplican por heurística.
+
+### MV-070 — movimientos de recobro ligados a actividad
+
+Sin cambios de esquema. Cada captura puede generar salidas `exit` para materiales
+N y entradas `entry` para materiales R dentro de `inventory_movements`. Ambos
+referencian el mismo `service_material_balance_id` del Servicio y material
+capturados, el Periodo resuelto por fecha y el actor. El `maintenance_activity_id`
+se guarda tanto para salida como para recobro; `reason` conserva las
+observaciones. Las cantidades siguen siendo positivas y exactas a tres
+decimales; N/R no se mezclan ni se compensan automáticamente.
+
+FIX-MV-070-01 conserva el esquema: si el material R habilitado no tiene una fila
+en `service_material_balances`, el primer recobro ligado a actividad crea una
+fila operativa desde `0.000` después de verificar el inventario inicial aplicado.
+El movimiento es `entry`, no `initial`, y la clave única Servicio/Material
+previene duplicados. Las entradas generales MV-065 no crean saldos faltantes.
+
+La entrada ligada a actividad valida `MaterialType::Recobro`, material global
+activo, habilitación local y existencia de saldo propio. Un saldo `0.000` sí
+admite entrada. Sin fila de saldo, no se crea una entrada ni una fila de saldo:
+éstas sólo se materializan mediante inventario inicial aprobado. Los movimientos
+son inmutables. La transacción de captura revierte actividad/avance/evento y
+cualquier movimiento previo si una operación posterior falla. La garantía
+real de locks/concurrencia sigue requiriendo validación MariaDB aislada; SQLite
+no demuestra el comportamiento de bloqueo de InnoDB.

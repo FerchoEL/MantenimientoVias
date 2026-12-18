@@ -29,15 +29,15 @@ class MaintenanceActivityCapture
      * @param  array<int, UploadedFile>  $photos
      * @param  array<int, array{material_id: int|string, quantity: int|float|string, observations?: ?string}>  $materialsUsed
      */
-    public function createWithPhotos(User $actor, int $serviceId, array $data, array $photos, array $materialsUsed = []): MaintenanceActivity
+    public function createWithPhotos(User $actor, int $serviceId, array $data, array $photos, array $materialsUsed = [], array $materialsRecovered = []): MaintenanceActivity
     {
         if ($photos === []) {
-            return $this->create($actor, $serviceId, $data, $materialsUsed);
+            return $this->create($actor, $serviceId, $data, $materialsUsed, $materialsRecovered);
         }
 
         try {
-            return DB::transaction(function () use ($actor, $serviceId, $data, $photos, $materialsUsed): MaintenanceActivity {
-                $activity = $this->create($actor, $serviceId, $data, $materialsUsed);
+            return DB::transaction(function () use ($actor, $serviceId, $data, $photos, $materialsUsed, $materialsRecovered): MaintenanceActivity {
+                $activity = $this->create($actor, $serviceId, $data, $materialsUsed, $materialsRecovered);
                 $progress = $activity->progresses()->orderByDesc('id')->firstOrFail();
 
                 app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $serviceId, $activity->id, $progress->id, $photos);
@@ -52,12 +52,13 @@ class MaintenanceActivityCapture
     /** @param array<string, mixed> $data
      * @param  array<int, array{material_id: int|string, quantity: int|float|string, observations?: ?string}>  $materialsUsed
      */
-    public function create(User $actor, int $serviceId, array $data, array $materialsUsed = []): MaintenanceActivity
+    public function create(User $actor, int $serviceId, array $data, array $materialsUsed = [], array $materialsRecovered = []): MaintenanceActivity
     {
         $materialsUsed = $this->validateMaterialsUsed($materialsUsed);
+        $materialsRecovered = $this->validateMaterialsRecovered($materialsRecovered);
 
         try {
-            return DB::transaction(function () use ($actor, $serviceId, $data, $materialsUsed): MaintenanceActivity {
+            return DB::transaction(function () use ($actor, $serviceId, $data, $materialsUsed, $materialsRecovered): MaintenanceActivity {
                 $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
                 Gate::forUser(User::query()->findOrFail($actor->id))->authorize('operate', [$service, 'maintenance.activity.create']);
                 $date = CarbonImmutable::parse($data['execution_date'] ?? now())->startOfDay();
@@ -107,7 +108,7 @@ class MaintenanceActivityCapture
                     throw ValidationException::withMessages(['deviation_reason' => 'El motivo de la actividad no programada no puede exceder 65535 caracteres.']);
                 }
                 $finalStatus = $this->statusFromCompletion($data);
-                $status = $materialsUsed === [] ? $finalStatus : 'in_progress';
+                $status = $materialsUsed === [] && $materialsRecovered === [] ? $finalStatus : 'in_progress';
                 $timestamp = now();
                 $activity = $service->activities()->create([
                     'maintenance_work_program_item_id' => $item?->id, 'maintenance_activity_concept_id' => $conceptId,
@@ -120,7 +121,7 @@ class MaintenanceActivityCapture
                     'created_by' => $actor->id, 'updated_by' => $actor->id,
                 ]);
                 $progress = MaintenanceActivityProgress::create(['maintenance_activity_id' => $activity->id, 'maintenance_period_id' => $period->id, 'execution_date' => $date, 'quantity' => $data['quantity'], 'captured_by' => $actor->id, 'notes' => $data['notes'] ?? null, 'created_by' => $actor->id, 'updated_by' => $actor->id]);
-                $this->registerMaterialExits($actor, $service->id, $activity->id, $date, $materialsUsed);
+                $this->registerMaterialMovements($actor, $service->id, $activity->id, $date, $materialsUsed, $materialsRecovered);
 
                 if ($activity->status !== $finalStatus) {
                     $activity->forceFill([
@@ -142,12 +143,13 @@ class MaintenanceActivityCapture
     /** @param array<string, mixed> $data
      * @param  array<int, array{material_id: int|string, quantity: int|float|string, observations?: ?string}>  $materialsUsed
      */
-    public function addProgress(User $actor, int $serviceId, int $activityId, array $data, array $materialsUsed = []): MaintenanceActivityProgress
+    public function addProgress(User $actor, int $serviceId, int $activityId, array $data, array $materialsUsed = [], array $materialsRecovered = []): MaintenanceActivityProgress
     {
         $materialsUsed = $this->validateMaterialsUsed($materialsUsed);
+        $materialsRecovered = $this->validateMaterialsRecovered($materialsRecovered);
 
         try {
-            return DB::transaction(function () use ($actor, $serviceId, $activityId, $data, $materialsUsed): MaintenanceActivityProgress {
+            return DB::transaction(function () use ($actor, $serviceId, $activityId, $data, $materialsUsed, $materialsRecovered): MaintenanceActivityProgress {
                 $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
                 $authenticatedActor = User::query()->findOrFail($actor->id);
                 Gate::forUser($authenticatedActor)->authorize('operate', [$service, 'maintenance.activity.create']);
@@ -178,7 +180,7 @@ class MaintenanceActivityCapture
                 ]);
                 $status = $this->statusFromCompletion($data);
                 $timestamp = now();
-                $this->registerMaterialExits($authenticatedActor, $service->id, $activity->id, $date, $materialsUsed);
+                $this->registerMaterialMovements($authenticatedActor, $service->id, $activity->id, $date, $materialsUsed, $materialsRecovered);
 
                 $activity->forceFill([
                     'status' => $status,
@@ -211,15 +213,15 @@ class MaintenanceActivityCapture
      * @param  array<int, UploadedFile>  $photos
      * @param  array<int, array{material_id: int|string, quantity: int|float|string, observations?: ?string}>  $materialsUsed
      */
-    public function addProgressWithPhotos(User $actor, int $serviceId, int $activityId, array $data, array $photos, array $materialsUsed = []): MaintenanceActivityProgress
+    public function addProgressWithPhotos(User $actor, int $serviceId, int $activityId, array $data, array $photos, array $materialsUsed = [], array $materialsRecovered = []): MaintenanceActivityProgress
     {
         if ($photos === []) {
-            return $this->addProgress($actor, $serviceId, $activityId, $data, $materialsUsed);
+            return $this->addProgress($actor, $serviceId, $activityId, $data, $materialsUsed, $materialsRecovered);
         }
 
         try {
-            return DB::transaction(function () use ($actor, $serviceId, $activityId, $data, $photos, $materialsUsed): MaintenanceActivityProgress {
-                $progress = $this->addProgress($actor, $serviceId, $activityId, $data, $materialsUsed);
+            return DB::transaction(function () use ($actor, $serviceId, $activityId, $data, $photos, $materialsUsed, $materialsRecovered): MaintenanceActivityProgress {
+                $progress = $this->addProgress($actor, $serviceId, $activityId, $data, $materialsUsed, $materialsRecovered);
 
                 app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $serviceId, $activityId, $progress->id, $photos);
 
@@ -308,18 +310,71 @@ class MaintenanceActivityCapture
             ->all();
     }
 
-    /** @param array<int, array{material_id: int, quantity: string, observations: ?string}> $materialsUsed */
-    private function registerMaterialExits(User $actor, int $serviceId, int $activityId, CarbonImmutable $date, array $materialsUsed): void
+    /** @param array<int, array{material_id: int|string, quantity: int|float|string, observations?: ?string}> $materialsRecovered
+     * @return array<int, array{material_id: int, quantity: string, observations: ?string}>
+     */
+    private function validateMaterialsRecovered(array $materialsRecovered): array
     {
-        foreach ($materialsUsed as $line) {
-            app(InventoryExitRegistration::class)->register(
+        if ($materialsRecovered === []) {
+            return [];
+        }
+
+        $validated = Validator::make(['materials_recovered' => $materialsRecovered], [
+            'materials_recovered' => ['array'],
+            'materials_recovered.*' => ['required', 'array:material_id,quantity,observations'],
+            'materials_recovered.*.material_id' => ['required', 'integer', 'min:1'],
+            'materials_recovered.*.quantity' => ['required', 'numeric', 'decimal:0,3'],
+            'materials_recovered.*.observations' => ['nullable', 'string', 'max:65535'],
+        ], [
+            'materials_recovered.*.quantity.decimal' => 'La cantidad recuperada admite hasta tres decimales.',
+        ])->validate();
+
+        return collect($validated['materials_recovered'])
+            ->map(fn (array $line): array => [
+                'material_id' => (int) $line['material_id'],
+                'quantity' => (string) $line['quantity'],
+                'observations' => $line['observations'] ?? null,
+            ])
+            ->sortBy('material_id')
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @param  array<int, array{material_id: int, quantity: string, observations: ?string}>  $materialsUsed
+     * @param  array<int, array{material_id: int, quantity: string, observations: ?string}>  $materialsRecovered
+     */
+    private function registerMaterialMovements(User $actor, int $serviceId, int $activityId, CarbonImmutable $date, array $materialsUsed, array $materialsRecovered): void
+    {
+        $operations = collect($materialsUsed)->map(fn (array $line): array => ['type' => 'exit', ...$line])
+            ->merge(collect($materialsRecovered)->map(fn (array $line): array => ['type' => 'entry', ...$line]))
+            ->sort(fn (array $first, array $second): int => ($first['material_id'] <=> $second['material_id'])
+                ?: strcmp($first['type'], $second['type']))
+            ->values();
+
+        foreach ($operations as $operation) {
+            if ($operation['type'] === 'exit') {
+                app(InventoryExitRegistration::class)->register(
+                    $actor,
+                    $serviceId,
+                    $activityId,
+                    $operation['material_id'],
+                    $operation['quantity'],
+                    $date->toDateString(),
+                    $operation['observations'],
+                );
+
+                continue;
+            }
+
+            app(InventoryEntryRegistration::class)->register(
                 $actor,
                 $serviceId,
-                $activityId,
-                $line['material_id'],
-                $line['quantity'],
+                $operation['material_id'],
+                $operation['quantity'],
                 $date->toDateString(),
-                $line['observations'],
+                $operation['observations'],
+                $activityId,
             );
         }
     }

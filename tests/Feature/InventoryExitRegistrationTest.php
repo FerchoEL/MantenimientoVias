@@ -4,8 +4,10 @@ namespace Tests\Feature;
 
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService as AdminViewMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\ActivitiesRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryEntriesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryExitsRelationManager;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
+use App\InventoryEntryRegistration;
 use App\InventoryExitRegistration;
 use App\InventoryInitialMaterialization;
 use App\InventoryLiftingCapture;
@@ -374,7 +376,9 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
     {
         $firstMaterial = Material::factory()->create(['code' => 'KP-CAP-01']);
         $secondMaterial = Material::factory()->create(['code' => 'KP-CAP-02']);
-        [$service, , $supervisor] = $this->materializedService('20.000', $firstMaterial, [[$secondMaterial, '10.000']]);
+        $recoveryMaterial = Material::factory()->create(['code' => 'KP-CAP-R', 'type' => MaterialType::Recobro]);
+        $secondRecoveryMaterial = Material::factory()->create(['code' => 'KP-CAP-R2', 'type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('20.000', $firstMaterial, [[$secondMaterial, '10.000'], [$recoveryMaterial, '1.000'], [$secondRecoveryMaterial, '0.000']]);
         $concept = MaintenanceActivityConcept::factory()->create();
         $unit = MaintenanceUnit::factory()->create();
         $switch = TrackSwitch::factory()->for($service->plant)->create();
@@ -399,11 +403,16 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
                 ['material_id' => $secondMaterial->getKey(), 'quantity' => '2.500', 'observations' => 'Segundo consumo.'],
                 ['material_id' => $firstMaterial->getKey(), 'quantity' => '1.250', 'observations' => 'Primer consumo.'],
             ])
+            ->set('mountedActions.0.data.materials_recovered', [
+                ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '0.750', 'observations' => 'Recobro desde Filament.'],
+                ['material_id' => $secondRecoveryMaterial->getKey(), 'quantity' => '1.125', 'observations' => 'Segundo recobro desde Filament.'],
+            ])
             ->callMountedAction()
             ->assertHasNoFormErrors();
 
         $activity = $service->activities()->sole();
         $exits = $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->orderBy('id')->get();
+        $entries = $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->orderBy('id')->get();
 
         $this->assertSame('completed', $activity->status);
         $this->assertSame(1, $activity->progresses()->count());
@@ -414,7 +423,249 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame($activity->progresses()->sole()->maintenance_period_id, $exits[0]->maintenance_period_id);
         $this->assertSame('18.750', $service->serviceMaterialBalances()->where('material_id', $firstMaterial->getKey())->value('quantity'));
         $this->assertSame('7.500', $service->serviceMaterialBalances()->where('material_id', $secondMaterial->getKey())->value('quantity'));
+        $this->assertCount(2, $entries);
+        $this->assertSame('0.750', $entries[0]->quantity);
+        $this->assertSame($activity->getKey(), $entries[0]->maintenance_activity_id);
+        $this->assertSame('1.750', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame('1.125', $entries[1]->quantity);
+        $this->assertSame('1.125', $service->serviceMaterialBalances()->where('material_id', $secondRecoveryMaterial->getKey())->value('quantity'));
         $manager->assertCanSeeTableRecords([$activity]);
+        $manager->mountTableAction('create')
+            ->assertSchemaComponentExists('materials_recovered')
+            ->assertSchemaComponentVisible('materials_recovered');
+
+        Livewire::test(InventoryEntriesRelationManager::class, [
+            'ownerRecord' => $service,
+            'pageClass' => SupervisorViewMaintenanceService::class,
+        ])->assertCanSeeTableRecords($entries)
+            ->assertTableColumnStateSet('activity.concept_name', $activity->concept_name, $entries[0]);
+    }
+
+    public function test_activity_capture_records_new_material_exit_and_recovery_entry_together(): void
+    {
+        $newMaterial = Material::factory()->create(['code' => 'KP-MV070-N', 'type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['code' => 'KP-MV070-R', 'type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('20.000', $newMaterial, [[$recoveryMaterial, '1.000']]);
+        $activity = $this->createActivity($supervisor, $service, [
+            ['material_id' => $newMaterial->getKey(), 'quantity' => '5.000', 'observations' => 'Instalación nueva.'],
+        ], [
+            ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '3.000', 'observations' => 'Recuperado aprovechable.'],
+        ]);
+
+        $exit = $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->sole();
+        $entry = $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->sole();
+
+        $this->assertSame('5.000', $exit->quantity);
+        $this->assertSame('15.000', $service->serviceMaterialBalances()->where('material_id', $newMaterial->getKey())->value('quantity'));
+        $this->assertSame('3.000', $entry->quantity);
+        $this->assertSame('4.000', $entry->balance_after);
+        $this->assertSame($activity->getKey(), $entry->maintenance_activity_id);
+        $this->assertSame($activity->progresses()->sole()->maintenance_period_id, $entry->maintenance_period_id);
+        $this->assertSame($supervisor->getKey(), $entry->performed_by);
+        $this->assertSame('2026-12-12 00:00:00', $entry->occurred_at->toDateTimeString());
+        $this->assertSame('Recuperado aprovechable.', $entry->reason);
+        $this->assertSame('4.000', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame(2, $activity->inventoryMovements()->count());
+    }
+
+    public function test_later_progress_can_record_recovery_without_repeating_previous_consumption(): void
+    {
+        $newMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('20.000', $newMaterial, [[$recoveryMaterial, '0.000']]);
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+        $this->register($supervisor, $service, $activity, $newMaterial, '2.000');
+        app(InventoryEntryRegistration::class)->register(
+            $supervisor,
+            $service->getKey(),
+            $recoveryMaterial->getKey(),
+            '0.500',
+            '2026-12-12',
+            'Recobro histórico.',
+            $activity->getKey(),
+        );
+
+        app(MaintenanceActivityCapture::class)->addProgress($supervisor, $service->getKey(), $activity->getKey(), [
+            'execution_date' => '2026-12-13',
+            'quantity' => '1.00',
+            'completion' => 'in_progress',
+        ], [], [
+            ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '1.250', 'observations' => 'Recobro en avance posterior.'],
+        ]);
+
+        $this->assertSame(1, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
+        $recoveries = $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->orderBy('id')->get();
+        $this->assertCount(2, $recoveries);
+        $this->assertSame('0.000', $recoveries[0]->balance_before);
+        $this->assertSame('0.500', $recoveries[0]->balance_after);
+        $this->assertSame('1.750', $recoveries[1]->balance_after);
+        $this->assertSame(1, $activity->progresses()->count());
+    }
+
+    public function test_failed_consumption_rolls_back_activity_progress_and_recovery_entry(): void
+    {
+        $newMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('1.000', $newMaterial, [[$recoveryMaterial, '2.000']]);
+
+        try {
+            $this->createActivity($supervisor, $service, [
+                ['material_id' => $newMaterial->getKey(), 'quantity' => '2.000'],
+            ], [
+                ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '3.000'],
+            ]);
+            $this->fail('La salida sin existencia suficiente debe revertir también el recobro.');
+        } catch (ValidationException $exception) {
+            $this->assertArrayHasKey('quantity', $exception->errors());
+        }
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $this->assertSame('1.000', $service->serviceMaterialBalances()->where('material_id', $newMaterial->getKey())->value('quantity'));
+        $this->assertSame('2.000', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+    }
+
+    public function test_recovery_rejects_non_r_materials_and_invalid_quantities(): void
+    {
+        $newMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->materializedService('10.000', $newMaterial);
+        $data = [
+            'execution_date' => '2026-12-12',
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->getKey(),
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->getKey(),
+            'track_switch_id' => TrackSwitch::factory()->for($service->plant)->create()->getKey(),
+            'responsible_id' => $supervisor->getKey(),
+            'quantity' => '1.00',
+            'completion' => 'in_progress',
+            'deviation_reason' => 'Prueba de recobro.',
+        ];
+
+        $this->expectValidationField('materials_recovered', fn () => app(MaintenanceActivityCapture::class)->create($supervisor, $service->getKey(), $data, [], [
+            ['material_id' => $newMaterial->getKey(), 'quantity' => '1.000'],
+        ]));
+
+        foreach (['0.000', '-1.000', '1.1234', '100000000000.000'] as $quantity) {
+            $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+            PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $recoveryMaterial->getKey(), 'is_enabled' => true]);
+
+            $field = $quantity === '1.1234' ? 'materials_recovered.0.quantity' : 'quantity';
+            $this->expectValidationField($field, fn () => app(MaintenanceActivityCapture::class)->create($supervisor, $service->getKey(), $data, [], [
+                ['material_id' => $recoveryMaterial->getKey(), 'quantity' => $quantity],
+            ]));
+        }
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_first_recoveries_create_zero_balances_and_preserve_the_approved_initial_inventory(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->materializedService('10.000', $initialMaterial);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        $secondRecoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $recoveryMaterial->getKey(), 'is_enabled' => true]);
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $secondRecoveryMaterial->getKey(), 'is_enabled' => true]);
+        $initialMovement = $service->inventoryMovements()->where('type', InventoryMovementType::Initial->value)->sole();
+
+        $activity = $this->createActivity($supervisor, $service, [], [
+            ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '1.000'],
+            ['material_id' => $secondRecoveryMaterial->getKey(), 'quantity' => '2.125'],
+        ]);
+        $entries = $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->orderBy('id')->get();
+
+        $this->assertCount(2, $entries);
+        $this->assertSame('0.000', $entries[0]->balance_before);
+        $this->assertSame('1.000', $entries[0]->quantity);
+        $this->assertSame('1.000', $entries[0]->balance_after);
+        $this->assertSame($activity->getKey(), $entries[0]->maintenance_activity_id);
+        $this->assertSame('0.000', $entries[1]->balance_before);
+        $this->assertSame('2.125', $entries[1]->quantity);
+        $this->assertSame('2.125', $entries[1]->balance_after);
+        $this->assertSame($activity->getKey(), $entries[1]->maintenance_activity_id);
+        $this->assertSame('1.000', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame(1, $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->count());
+        $this->assertSame('2.125', $service->serviceMaterialBalances()->where('material_id', $secondRecoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame(1, $service->serviceMaterialBalances()->where('material_id', $secondRecoveryMaterial->getKey())->count());
+        $this->assertSame(InventoryMovementType::Initial, $initialMovement->fresh()->type);
+        $this->assertSame('10.000', $initialMovement->fresh()->quantity);
+        $this->assertSame(1, $service->inventoryMovements()->where('type', InventoryMovementType::Initial->value)->count());
+    }
+
+    public function test_repeated_recoveries_increment_the_first_balance_without_duplicating_it(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->materializedService('10.000', $initialMaterial);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $recoveryMaterial->getKey(), 'is_enabled' => true]);
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+        $registration = app(InventoryEntryRegistration::class);
+
+        $first = $registration->register($supervisor, $service->getKey(), $recoveryMaterial->getKey(), '1.125', '2026-12-12', null, $activity->getKey());
+        $second = $registration->register($supervisor, $service->getKey(), $recoveryMaterial->getKey(), '2.375', '2026-12-13', null, $activity->getKey());
+
+        $this->assertSame('0.000', $first->balance_before);
+        $this->assertSame('1.125', $first->balance_after);
+        $this->assertSame('1.125', $second->balance_before);
+        $this->assertSame('3.500', $second->balance_after);
+        $this->assertSame('3.500', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
+        $this->assertSame(1, $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->count());
+        $this->assertSame(2, $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->count());
+    }
+
+    public function test_recovery_without_plant_enablement_is_rejected_without_partial_writes(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->materializedService('10.000', $initialMaterial);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+
+        $this->expectValidationField('material_id', fn () => $this->createActivity($supervisor, $service, [], [
+            ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '1.000'],
+        ]));
+
+        $this->assertDatabaseMissing('service_material_balances', ['maintenance_service_id' => $service->getKey(), 'material_id' => $recoveryMaterial->getKey()]);
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
+    public function test_first_recovery_is_rejected_until_the_approved_initial_inventory_is_materialized(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->baseService($initialMaterial);
+        $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $recoveryMaterial->getKey(), 'is_enabled' => true]);
+
+        $this->expectValidationField('inventory', fn () => $this->createActivity($supervisor, $service, [], [
+            ['material_id' => $recoveryMaterial->getKey(), 'quantity' => '1.000'],
+        ]));
+
+        $this->assertDatabaseMissing('service_material_balances', [
+            'maintenance_service_id' => $service->getKey(),
+            'material_id' => $recoveryMaterial->getKey(),
+        ]);
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(0, $service->inventoryMovements()->count());
+    }
+
+    public function test_failed_recovery_rolls_back_activity_and_previously_created_recovery_balance(): void
+    {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $firstRecovery = Material::factory()->create(['type' => MaterialType::Recobro]);
+        $fullRecovery = Material::factory()->create(['type' => MaterialType::Recobro]);
+        [$service, , $supervisor] = $this->materializedService('10.000', $initialMaterial, [[$fullRecovery, '99999999999.999']]);
+        PlantMaterial::query()->create(['plant_id' => $service->plant_id, 'material_id' => $firstRecovery->getKey(), 'is_enabled' => true]);
+        $initialCount = $service->inventoryMovements()->where('type', InventoryMovementType::Initial->value)->count();
+
+        $this->expectValidationField('quantity', fn () => $this->createActivity($supervisor, $service, [], [
+            ['material_id' => $firstRecovery->getKey(), 'quantity' => '1.000'],
+            ['material_id' => $fullRecovery->getKey(), 'quantity' => '0.001'],
+        ]));
+
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertDatabaseMissing('service_material_balances', ['maintenance_service_id' => $service->getKey(), 'material_id' => $firstRecovery->getKey()]);
+        $this->assertSame('99999999999.999', $service->serviceMaterialBalances()->where('material_id', $fullRecovery->getKey())->value('quantity'));
+        $this->assertSame($initialCount, $service->inventoryMovements()->where('type', InventoryMovementType::Initial->value)->count());
+        $this->assertSame($initialCount, $service->inventoryMovements()->count());
     }
 
     public function test_insufficient_material_rolls_back_the_activity_progress_and_prior_exits_in_the_capture(): void
@@ -514,7 +765,9 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame('14.875', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
         $manager->mountTableAction('addProgress', $activity)
             ->assertSchemaComponentExists('previous_materials_used')
-            ->assertSchemaComponentVisible('previous_materials_used');
+            ->assertSchemaComponentVisible('previous_materials_used')
+            ->assertSchemaComponentExists('materials_recovered')
+            ->assertSchemaComponentVisible('materials_recovered');
     }
 
     public function test_supervisor_can_register_exit_from_the_relation_manager_and_see_read_only_history(): void
@@ -619,8 +872,27 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
             $operation();
             $this->fail("La operación debía fallar en {$field}.");
         } catch (ValidationException $exception) {
-            $this->assertArrayHasKey($field, $exception->errors());
+            $this->assertArrayHasKey($field, $exception->errors(), json_encode($exception->errors(), JSON_UNESCAPED_UNICODE));
         }
+    }
+
+    /** @param array<int, array{material_id: int, quantity: string, observations?: string}> $materialsUsed
+     * @param  array<int, array{material_id: int, quantity: string, observations?: string}>  $materialsRecovered
+     */
+    private function createActivity(User $supervisor, MaintenanceService $service, array $materialsUsed, array $materialsRecovered): MaintenanceActivity
+    {
+        $switch = TrackSwitch::factory()->for($service->plant)->create();
+
+        return app(MaintenanceActivityCapture::class)->create($supervisor, $service->getKey(), [
+            'execution_date' => '2026-12-12',
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->getKey(),
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->getKey(),
+            'track_switch_id' => $switch->getKey(),
+            'responsible_id' => $supervisor->getKey(),
+            'quantity' => '1.00',
+            'completion' => 'completed',
+            'deviation_reason' => 'Sustitución de prueba.',
+        ], $materialsUsed, $materialsRecovered);
     }
 
     /** @param array<int, array{0: Material, 1: string}> $additionalMaterials

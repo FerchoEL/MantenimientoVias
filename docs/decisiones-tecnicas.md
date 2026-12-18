@@ -1482,3 +1482,43 @@ operaciones legítimas y se conservan como movimientos distintos. La interfaz
 Filament evita envíos duplicados mientras la petición Livewire procesa, pero un
 reenvío posterior requiere una nueva evaluación del operador. No se modifica el
 esquema ni los permisos existentes.
+
+## MV-070 — recobro explícito dentro de captura (2026-12-17)
+
+Referencia: solicitud «K&P GROUP — MV-070», reglas RN-MV070-01…12. Se aprueba
+registrar consumos N y recobros R como listas opcionales de cada captura diaria o
+avance. Consumo conserva `exit`; recobro usa `entry` ligado a la misma actividad,
+con la fecha, Periodo, actor y observaciones de esa captura. Los dos servicios de
+dominio existentes actualizan saldos independientes por Servicio/material, con
+`BigDecimal`, bloqueos y transacción coordinadora de captura; no hay conversión,
+igualdad ni correspondencia automática N/R.
+
+Reglas vigentes de habilitación se conservan: el material debe estar activo y
+habilitado en la Planta. MV-070 no lo habilita automáticamente; si falta la
+habilitación, el formulario informa que se requiere el proceso autorizado. De
+igual modo, las entradas generales MV-065 requieren saldo existente del Servicio,
+incluido el caso de saldo cero.
+
+La ampliación de `InventoryEntryRegistration::register()` agrega `activityId`
+opcional al final para mantener compatibles los llamados generales MV-065.
+Movimientos históricos continúan inmutables y aparecen en consulta de avances;
+ninguna partida histórica se vuelve a contabilizar. No se crea esquema, permiso,
+flujo de aprobación ni automatización adicional.
+
+### FIX-MV-070-01 — primera entrada de recobro sin saldo previo (2026-12-17)
+
+Se permite que un recobro R ligado a una actividad cree, dentro de la transacción
+existente, la fila de saldo Servicio/Material en `0.000` cuando el material está
+activo, habilitado para la Planta y el inventario inicial aprobado ya está
+materializado. La entrada crea únicamente un movimiento `entry`; no genera un
+`initial` ficticio ni cambia el levantamiento, sus líneas, eventos o movimientos
+iniciales. Las entradas generales MV-065 conservan el requisito de una fila de
+saldo existente y siguen admitiendo N/R conforme a sus reglas.
+
+El bloqueo de la fila del Servicio serializa la creación; el índice único
+Servicio/Material sigue siendo la garantía física contra duplicados y
+`firstOrCreate` recupera la fila concurrente existente antes de bloquearla y
+aplicar el incremento exacto. La validación del inventario inicial comprueba cada
+línea y movimiento inicial aprobado sin prohibir saldos operativos adicionales
+creados posteriormente por recobros. Materiales R no habilitados se rechazan sin
+escrituras y deben habilitarse desde la administración existente.

@@ -335,3 +335,24 @@ responsable, fecha, Periodo y motivo, y actualiza el saldo; no asocia actividad 
 modifica otros Servicios. La sección de ajustes es un Relation Manager de sólo
 lectura con acción de cabecera en el detalle del Servicio; Supervisor conserva
 sólo la consulta si los permisos existentes la permiten.
+
+## MV-070 — sustitución con recobro opcional
+
+`ActivitiesRelationManager` conserva «Materiales utilizados» y añade «Materiales
+recuperados» en el alta diaria y en cada avance. `MaintenanceActivityCapture`
+coordina ambas listas dentro de la transacción existente y ordena operaciones
+por `material_id`; delega consumos en `InventoryExitRegistration` y recobros en
+`InventoryEntryRegistration`. Este último acepta una referencia opcional a
+actividad, sin alterar las entradas generales MV-065. El recobro usa movimiento
+`entry` y conserva actividad, fecha, Periodo, actor y observaciones; incrementa
+únicamente el saldo de ese Servicio/material R. El historial previo se muestra
+como lectura y nunca se vuelve a enviar.
+
+N/R siguen siendo materiales independientes. Sólo se permite un material R
+globalmente activo y habilitado para la Planta; MV-070 no reactiva ni habilita
+materiales. El inventario inicial aprobado debe estar completamente aplicado.
+Si un recobro R ligado a una actividad no tiene saldo del Servicio, su primer
+movimiento crea el saldo operativo en `0.000` dentro de la misma transacción y
+lo incrementa con `BigDecimal`; los siguientes recobros reutilizan esa fila.
+Esto no crea un movimiento `initial` ni altera el levantamiento aprobado. Las
+entradas generales MV-065 conservan su requisito de saldo existente.
