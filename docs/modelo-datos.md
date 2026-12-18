@@ -963,10 +963,21 @@ El movimiento es `entry`, no `initial`, y la clave única Servicio/Material
 previene duplicados. Las entradas generales MV-065 no crean saldos faltantes.
 
 La entrada ligada a actividad valida `MaterialType::Recobro`, material global
-activo, habilitación local y existencia de saldo propio. Un saldo `0.000` sí
-admite entrada. Sin fila de saldo, no se crea una entrada ni una fila de saldo:
-éstas sólo se materializan mediante inventario inicial aprobado. Los movimientos
-son inmutables. La transacción de captura revierte actividad/avance/evento y
-cualquier movimiento previo si una operación posterior falla. La garantía
-real de locks/concurrencia sigue requiriendo validación MariaDB aislada; SQLite
-no demuestra el comportamiento de bloqueo de InnoDB.
+activo y habilitación local. Con inventario inicial aplicado, si no hay fila de
+saldo propio, FIX-MV-070-01 la crea en `0.000` en la transacción y registra la
+entrada; un saldo existente de cero también admite entrada. Las entradas generales
+MV-065 sí requieren una fila preexistente. Los movimientos son inmutables. La
+transacción de captura revierte actividad/avance/evento y cualquier movimiento
+previo si una operación posterior falla. La garantía real de locks/concurrencia
+sigue requiriendo validación MariaDB aislada; SQLite no demuestra el bloqueo
+InnoDB.
+
+### MV-071 — instalación sin recobro
+
+La instalación de un faltante no añade estructura: los materiales N o R se
+registran en la actividad/avance como consumidos y producen movimientos `exit`
+contra el saldo del Servicio. Una lista de recuperados vacía no genera `entry`;
+un material clasificado R que se instala desde existencias sigue siendo una
+salida. La selección de recobro opcional se reserva a piezas retiradas
+reutilizables (sustitución MV-070). Las entradas de recepción MV-065 y los ajustes
+autorizados MV-069 conservan sus operaciones y reglas independientes.

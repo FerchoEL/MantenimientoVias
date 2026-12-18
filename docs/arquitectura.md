@@ -356,3 +356,15 @@ movimiento crea el saldo operativo en `0.000` dentro de la misma transacción y
 lo incrementa con `BigDecimal`; los siguientes recobros reutilizan esa fila.
 Esto no crea un movimiento `initial` ni altera el levantamiento aprobado. Las
 entradas generales MV-065 conservan su requisito de saldo existente.
+
+### MV-071 — instalación de material faltante
+
+La instalación usa las acciones de captura diaria y avance existentes: el
+Supervisor selecciona un concepto del catálogo, registra la ejecución, añade los
+materiales en «Materiales utilizados» y deja «Materiales recuperados» vacío.
+`MaintenanceActivityCapture` genera salidas mediante
+`InventoryExitRegistration`; no se crea entrada ni se pide un tipo adicional de
+movimiento. Puede consumirse N o R existente, con autorización y saldo suficiente.
+La sustitución MV-070 puede añadir recobro R explícito; recepción MV-065 y ajuste
+MV-069 permanecen operaciones separadas. No hay detección automática ni catálogo
+especial de faltantes.

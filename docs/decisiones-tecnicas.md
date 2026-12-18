@@ -1522,3 +1522,22 @@ aplicar el incremento exacto. La validación del inventario inicial comprueba ca
 línea y movimiento inicial aprobado sin prohibir saldos operativos adicionales
 creados posteriormente por recobros. Materiales R no habilitados se rechazan sin
 escrituras y deben habilitarse desde la administración existente.
+
+## MV-071 — instalación de material faltante (2026-12-18)
+
+Referencia: solicitud «K&P GROUP — MV-071», RN-012 y RN-MV071-01…10. No se crea
+un tipo de actividad, movimiento, pantalla ni modelo adicional: instalar un
+componente faltante se captura en «Registrar actividad diaria» o «Agregar
+avance», usando conceptos existentes, `materials_used` y dejando opcionalmente
+vacía la lista `materials_recovered`. Cada material utilizado genera únicamente
+una salida `exit`; aplica tanto a N como a R si está activo, habilitado y tiene
+saldo suficiente. La etiqueta R del material consumido no representa un recobro.
+
+La sustitución MV-070 puede registrar además un `entry` R cuando existe una pieza
+retirada reutilizable; recepción MV-065 registra entradas generales conforme a
+sus reglas, y ajuste MV-069 es una corrección autorizada separada. Las salidas
+conservan las fronteras, transacción, bloqueos, Periodo, actividad, actor y
+protección contra saldo negativo de MV-066…068. La prueba
+`test_missing_component_installation_records_only_material_exits_when_recovery_is_empty`
+acredita consumo N/R y ausencia de entradas. No se infieren faltantes desde el
+nombre del concepto ni se habilitan materiales automáticamente.

@@ -2901,3 +2901,22 @@ ser legítimos y se registran separadamente; el envío repetido después de term
 una petición requerirá confirmación operativa. No se considera validada la
 concurrencia de MariaDB hasta ejecutar las pruebas con una instancia InnoDB
 aislada.
+
+## MV-071 — instalación de material faltante — 2026-12-18
+
+Verificada como modalidad de las capturas existentes, sin funcionalidad nueva.
+En «Registrar actividad diaria» y «Agregar avance», el Supervisor selecciona el
+concepto correspondiente, captura el trabajo, registra materiales N o R en
+«Materiales utilizados» y puede dejar vacía la sección opcional «Materiales
+recuperados». `MaintenanceActivityCapture` delega cada consumo a
+`InventoryExitRegistration`; sólo una lista explícita de recuperados invoca la
+entrada de MV-070. Material activo/habilitado, asignación/autorización, Periodo,
+saldo suficiente, transacción y bloqueo existentes siguen aplicando.
+
+La prueba añadida `test_missing_component_installation_records_only_material_exits_when_recovery_is_empty`
+comprueba salidas de materiales N y R, saldo final y ausencia de `entry`. La
+revisión confirma la separación con sustitución MV-070, recepción MV-065 y
+ajustes MV-069. No se incorporó clasificación/detección automática de faltantes,
+conceptos nuevos, botones, modelos, permisos ni esquema. La validación de motor
+InnoDB concurrente permanece sujeta a contar con MariaDB de pruebas aislada;
+pruebas SQLite no acreditan los bloqueos físicos.

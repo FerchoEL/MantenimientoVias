@@ -372,6 +372,31 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame(1, $service->inventoryMovements()->count());
     }
 
+    public function test_missing_component_installation_records_only_material_exits_when_recovery_is_empty(): void
+    {
+        $newMaterial = Material::factory()->create(['code' => 'KP-MV071-N', 'type' => MaterialType::Nuevo]);
+        $recoveredStockMaterial = Material::factory()->create(['code' => 'KP-MV071-R', 'type' => MaterialType::Recobro]);
+        [$service, , $supervisor, , $period] = $this->materializedService('20.000', $newMaterial, [[$recoveredStockMaterial, '10.000']]);
+
+        $activity = $this->createActivity($supervisor, $service, [
+            ['material_id' => $newMaterial->getKey(), 'quantity' => '5.000', 'observations' => 'Instalación de componente faltante.'],
+            ['material_id' => $recoveredStockMaterial->getKey(), 'quantity' => '3.000', 'observations' => 'Instalación de material R existente.'],
+        ], []);
+
+        $movements = $activity->inventoryMovements()->orderBy('material_id')->get();
+
+        $this->assertCount(2, $movements);
+        $this->assertSame([InventoryMovementType::Exit, InventoryMovementType::Exit], $movements->pluck('type')->all());
+        $this->assertSame('5.000', $movements[0]->quantity);
+        $this->assertSame('3.000', $movements[1]->quantity);
+        $this->assertSame($activity->getKey(), $movements[0]->maintenance_activity_id);
+        $this->assertSame($period->getKey(), $movements[0]->maintenance_period_id);
+        $this->assertSame($supervisor->getKey(), $movements[0]->performed_by);
+        $this->assertSame('15.000', $service->serviceMaterialBalances()->where('material_id', $newMaterial->getKey())->value('quantity'));
+        $this->assertSame('7.000', $service->serviceMaterialBalances()->where('material_id', $recoveredStockMaterial->getKey())->value('quantity'));
+        $this->assertSame(0, $activity->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->count());
+    }
+
     public function test_supervisor_captures_an_activity_with_multiple_new_material_exits_in_the_same_form(): void
     {
         $firstMaterial = Material::factory()->create(['code' => 'KP-CAP-01']);
