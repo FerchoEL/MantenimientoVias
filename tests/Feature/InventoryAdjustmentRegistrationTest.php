@@ -153,25 +153,29 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
         $this->assertSame(0, ServiceMaterialBalance::query()->where('maintenance_service_id', $service->getKey())->count());
     }
 
-    public function test_disabled_material_and_material_without_service_balance_are_rejected(): void
+    public function test_active_material_can_be_adjusted_when_disabled_locally_but_balance_and_global_activity_are_still_required(): void
     {
         [$service, $material, , $reviewer] = $this->materializedService('5.000');
         PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => false]);
 
-        $this->expectValidationField('material_id', fn () => $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000'));
+        $movement = $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000');
+        $this->assertSame('5.000', $movement->balance_before);
+        $this->assertSame('6.000', $movement->balance_after);
 
         $materialWithoutBalance = Material::factory()->create();
-        PlantMaterial::query()->create([
-            'plant_id' => $service->plant_id,
-            'material_id' => $materialWithoutBalance->getKey(),
-            'is_enabled' => true,
-        ]);
 
         $this->expectValidationField('material_id', fn () => $this->register($reviewer, $service, $materialWithoutBalance, InventoryMovementType::AdjustmentIn->value, '1.000'));
 
-        PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => true]);
         $material->forceFill(['is_active' => false])->save();
         $this->expectValidationField('material_id', fn () => $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000'));
+
+        $this->assertSame('6.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $service->plant_id,
+            'material_id' => $material->getKey(),
+            'is_enabled' => false,
+        ]);
     }
 
     public function test_adjustments_are_independent_by_service_and_material_including_new_and_recovery_types(): void
@@ -238,6 +242,7 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
     public function test_admin_relation_manager_registers_and_lists_adjustments_while_supervisor_cannot_register(): void
     {
         [$service, $material, $supervisor, $reviewer] = $this->materializedService('20.000');
+        PlantMaterial::query()->where('plant_id', $service->plant_id)->delete();
         $this->actingAs($reviewer, 'web');
 
         Livewire::test(AdminViewMaintenanceService::class, ['record' => $service->getKey()])

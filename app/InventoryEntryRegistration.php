@@ -6,7 +6,6 @@ use App\Models\InventoryMovement;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\Plant;
-use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -100,20 +99,9 @@ class InventoryEntryRegistration
                 }
 
                 $material = Material::query()->lockForUpdate()->find($materialId);
-                $plantMaterial = PlantMaterial::query()
-                    ->where('plant_id', $plant->getKey())
-                    ->where('material_id', $materialId)
-                    ->where('is_enabled', true)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($material === null || ! $material->is_active || $plantMaterial === null) {
+                if ($material === null || ! $material->is_active) {
                     throw ValidationException::withMessages([
-                        'material_id' => $activity === null
-                            ? 'El material debe estar activo y habilitado para la Planta del Servicio.'
-                            : ($material !== null && ! $material->is_active
-                                ? 'El material recuperado está inactivo globalmente y no puede registrarse.'
-                                : 'El material recuperado aún no está habilitado para la Planta. No se habilitó automáticamente; solicite su habilitación por el proceso autorizado.'),
+                        'material_id' => 'El material seleccionado no existe o está inactivo en el catálogo global.',
                     ]);
                 }
 
@@ -152,12 +140,6 @@ class InventoryEntryRegistration
                     ->first();
 
                 if ($balance === null) {
-                    if ($activity === null) {
-                        throw ValidationException::withMessages([
-                            'material_id' => 'El material no tiene un saldo derivado del inventario inicial aplicado para este Servicio.',
-                        ]);
-                    }
-
                     $balance = $service->serviceMaterialBalances()->firstOrCreate(
                         ['material_id' => $material->getKey()],
                         ['quantity' => '0.000'],

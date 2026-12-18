@@ -1541,3 +1541,35 @@ protección contra saldo negativo de MV-066…068. La prueba
 `test_missing_component_installation_records_only_material_exits_when_recovery_is_empty`
 acredita consumo N/R y ausencia de entradas. No se infieren faltantes desde el
 nombre del concepto ni se habilitan materiales automáticamente.
+
+## MV-072 — materiales activos sin habilitación operativa por Planta — 2026-12-18
+
+Referencia: decisión funcional aprobada en la solicitud MV-072. Durante la fase
+operativa actual no se exige `plant_materials.is_enabled` para entradas, salidas,
+consumos, recobros ni ajustes; la elegibilidad parte de materiales existentes y
+activos del catálogo global. Esta decisión reemplaza para operaciones actuales
+la política anterior de habilitación obligatoria registrada en MV-061, MV-065,
+MV-066, MV-069 y MV-070. No cambia la estructura, las relaciones ni los datos
+históricos de `plant_materials`, que permanecen disponibles para administración
+y eventuales restricciones futuras. No se ejecuta sincronización ni conversión
+retroactiva.
+
+Una recepción general N/R puede crear el primer saldo Servicio/Material en
+`0.000` y el movimiento `entry`, sólo después de verificar que el inventario
+inicial aprobado está completamente materializado, dentro de la transacción
+existente. El recobro ligado a actividad sigue admitiendo sólo materiales R y
+su primer saldo desde cero; productos N como recobro se rechazan. Consumos N/R
+requieren saldo existente y suficiente; los ajustes requieren saldo existente
+y conservan `maintenance.inventory.adjust` y acceso exclusivo de Administrador/
+Jefe de supervisores. No se modifica la materialización inicial ni se crea un
+movimiento `initial` adicional.
+
+Se conservan controles de material global activo, Servicio/Planta/Cliente,
+asignaciones, autorización de servidor, Periodo abierto, bloqueo del Servicio,
+transacción, precisión decimal, auditoría, independencia Servicio/Material,
+inmutabilidad y no-negativos. Las interfaces de selección siguen filtrando por
+actividad global y por las condiciones propias de cada operación (saldo para
+salidas/ajustes y tipo R para recobros); sólo se elimina el filtro operativo de
+habilitación local. La habilitación automática histórica al aprobar inventarios
+se conserva por compatibilidad, pero deja de ser requisito para nuevos
+movimientos.

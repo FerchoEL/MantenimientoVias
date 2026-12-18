@@ -23,7 +23,6 @@ use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceService;
 use App\Models\Material;
-use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -207,25 +206,23 @@ class MaintenanceServiceResource extends Resource
                     ->required()
                     ->searchable()
                     ->live()
-                    ->getSearchResultsUsing(fn (string $search): array => PlantMaterial::query()
-                        ->availableFor($service->plant)
-                        ->whereHas('material', fn (Builder $query): Builder => $query
-                            ->where(fn (Builder $material): Builder => $material
-                                ->where('code', 'like', "%{$search}%")
-                                ->orWhere('name', 'like', "%{$search}%")))
-                        ->with('material.unit')
+                    ->getSearchResultsUsing(fn (string $search): array => Material::query()
+                        ->where('is_active', true)
+                        ->where(fn (Builder $query): Builder => $query
+                            ->where('code', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%"))
+                        ->with('unit')
                         ->limit(50)
                         ->get()
-                        ->mapWithKeys(fn (PlantMaterial $plantMaterial): array => [
-                            $plantMaterial->material_id => static::materialOptionLabel($plantMaterial->material),
+                        ->mapWithKeys(fn (Material $material): array => [
+                            $material->getKey() => static::materialOptionLabel($material),
                         ])->all())
-                    ->getOptionLabelUsing(function (mixed $value) use ($service): ?string {
-                        $material = PlantMaterial::query()
-                            ->availableFor($service->plant)
-                            ->with('material.unit')
-                            ->where('material_id', $value)
-                            ->first()
-                            ?->material;
+                    ->getOptionLabelUsing(function (mixed $value): ?string {
+                        $material = Material::query()
+                            ->where('is_active', true)
+                            ->with('unit')
+                            ->whereKey($value)
+                            ->first();
 
                         return $material === null ? null : static::materialOptionLabel($material);
                     }),
@@ -242,7 +239,7 @@ class MaintenanceServiceResource extends Resource
                             ->first();
 
                         return $balance === null
-                            ? 'Sin saldo inicial aplicado para este material.'
+                            ? 'Sin saldo previo; la entrada inicializará el saldo en 0.000.'
                             : (string) $balance->quantity;
                     }),
                 TextInput::make('quantity')
@@ -311,21 +308,21 @@ class MaintenanceServiceResource extends Resource
                     ->live()
                     ->getSearchResultsUsing(fn (string $search): array => static::exitMaterialOptions($service, $search))
                     ->getOptionLabelUsing(function (mixed $value) use ($service): ?string {
-                        $plantMaterial = static::availablePlantMaterials($service)
-                            ->where('material_id', $value)
-                            ->with('material.unit')
+                        $material = static::availableExitMaterials($service)
+                            ->whereKey($value)
+                            ->with('unit')
                             ->first();
 
-                        if ($plantMaterial === null) {
+                        if ($material === null) {
                             return null;
                         }
 
                         $quantity = ServiceMaterialBalance::query()
                             ->where('maintenance_service_id', $service->getKey())
-                            ->where('material_id', $plantMaterial->material_id)
+                            ->where('material_id', $material->getKey())
                             ->value('quantity');
 
-                        return static::exitMaterialOptionLabel($plantMaterial, $quantity);
+                        return static::exitMaterialOptionLabel($material, $quantity);
                     }),
                 Placeholder::make('available_balance')
                     ->label('Saldo disponible')
@@ -339,7 +336,7 @@ class MaintenanceServiceResource extends Resource
                             ->where('material_id', $get('material_id'))
                             ->first();
 
-                        return $balance === null ? 'Sin saldo inicial aplicado.' : (string) $balance->quantity;
+                        return $balance === null ? 'Sin saldo previo; no se puede registrar una salida.' : (string) $balance->quantity;
                     }),
                 TextInput::make('quantity')
                     ->label('Cantidad utilizada')
@@ -380,12 +377,12 @@ class MaintenanceServiceResource extends Resource
             ->getQuery();
     }
 
-    /** @return Builder<PlantMaterial> */
-    private static function availablePlantMaterials(MaintenanceService $service): Builder
+    /** @return Builder<Material> */
+    private static function availableExitMaterials(MaintenanceService $service): Builder
     {
-        return PlantMaterial::query()
-            ->availableFor($service->plant)
-            ->whereHas('material.serviceMaterialBalances', fn (Builder $query): Builder => $query
+        return Material::query()
+            ->where('is_active', true)
+            ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
                 ->where('maintenance_service_id', $service->getKey())
                 ->where('quantity', '>', 0));
     }
@@ -393,21 +390,20 @@ class MaintenanceServiceResource extends Resource
     /** @return array<int, string> */
     private static function exitMaterialOptions(MaintenanceService $service, string $search): array
     {
-        $plantMaterials = static::availablePlantMaterials($service)
-            ->whereHas('material', fn (Builder $query): Builder => $query
-                ->where(fn (Builder $material): Builder => $material
-                    ->where('code', 'like', "%{$search}%")
-                    ->orWhere('name', 'like', "%{$search}%")))
-            ->with('material.unit')
+        $materials = static::availableExitMaterials($service)
+            ->where(fn (Builder $query): Builder => $query
+                ->where('code', 'like', "%{$search}%")
+                ->orWhere('name', 'like', "%{$search}%"))
+            ->with('unit')
             ->limit(50)
             ->get();
         $balances = ServiceMaterialBalance::query()
             ->where('maintenance_service_id', $service->getKey())
-            ->whereIn('material_id', $plantMaterials->pluck('material_id'))
+            ->whereIn('material_id', $materials->modelKeys())
             ->pluck('quantity', 'material_id');
 
-        return $plantMaterials->mapWithKeys(fn (PlantMaterial $plantMaterial): array => [
-            $plantMaterial->material_id => static::exitMaterialOptionLabel($plantMaterial, $balances->get($plantMaterial->material_id)),
+        return $materials->mapWithKeys(fn (Material $material): array => [
+            $material->getKey() => static::exitMaterialOptionLabel($material, $balances->get($material->getKey())),
         ])->all();
     }
 
@@ -418,10 +414,8 @@ class MaintenanceServiceResource extends Resource
         return sprintf('%s (Actividad #%s, %s)', $concept !== '' ? $concept : 'Actividad', $activity->getKey(), $activity->status === 'pending' ? 'Pendiente' : 'En progreso');
     }
 
-    private static function exitMaterialOptionLabel(PlantMaterial $plantMaterial, mixed $balanceQuantity): string
+    private static function exitMaterialOptionLabel(Material $material, mixed $balanceQuantity): string
     {
-        $material = $plantMaterial->material;
-
         return sprintf('%s — %s (%s) · Disponible: %s', $material->code, $material->name, $material->unit->symbol, $balanceQuantity ?? '0.000');
     }
 

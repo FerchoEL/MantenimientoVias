@@ -152,7 +152,7 @@ class ActivitiesRelationManager extends RelationManager
                     ->label('Consumos nuevos')
                     ->schema([
                         Select::make('material_id')
-                            ->label('Material habilitado')
+                            ->label('Material activo')
                             ->searchable()
                             ->live()
                             ->required()
@@ -184,7 +184,7 @@ class ActivitiesRelationManager extends RelationManager
     private function materialsRecoveredSection(): Section
     {
         return Section::make('Materiales recuperados')
-            ->description('Opcional. Registra materiales R activos y habilitados para la Planta. Si no tienen saldo previo en este Servicio, el primer recobro crea su saldo operativo desde 0.000; el inventario inicial aprobado no se modifica.')
+            ->description('Opcional. Registra materiales R activos del catálogo general. Si no tienen saldo previo en este Servicio, el primer recobro crea su saldo operativo desde 0.000; el inventario inicial aprobado no se modifica.')
             ->visible(fn (): bool => auth()->user()?->can('operate', [$this->getOwnerRecord(), InventoryEntryRegistration::PERMISSION]) ?? false)
             ->schema([
                 Repeater::make('materials_recovered')
@@ -253,16 +253,10 @@ class ActivitiesRelationManager extends RelationManager
 
     private function recoveryMaterialLabel(Material $material): string
     {
-        $plantEnabled = $material->plantMaterials()
-            ->where('plant_id', $this->getOwnerRecord()->plant_id)
-            ->where('is_enabled', true)
-            ->exists();
         $serviceHasBalance = $material->serviceMaterialBalances()
             ->where('maintenance_service_id', $this->getOwnerRecord()->getKey())
             ->exists();
-        $availability = ! $plantEnabled
-            ? ' — No habilitado para la Planta'
-            : (! $serviceHasBalance ? ' — Primer recobro inicia en 0.000' : '');
+        $availability = ! $serviceHasBalance ? ' — Primer recobro inicia en 0.000' : '';
 
         return trim(sprintf('%s — %s (%s)%s', $material->code, $material->name, $material->unit?->symbol ?? '', $availability));
     }
@@ -274,9 +268,6 @@ class ActivitiesRelationManager extends RelationManager
 
         return Material::query()
             ->where('is_active', true)
-            ->whereHas('plantMaterials', fn (Builder $query): Builder => $query
-                ->where('plant_id', $service->plant_id)
-                ->where('is_enabled', true))
             ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
                 ->where('maintenance_service_id', $service->getKey())
                 ->where('quantity', '>', 0));
@@ -340,14 +331,11 @@ class ActivitiesRelationManager extends RelationManager
         $balance = $this->getOwnerRecord()->serviceMaterialBalances()
             ->where('material_id', $materialId)
             ->whereHas('material', fn (Builder $query): Builder => $query
-                ->where('is_active', true)
-                ->whereHas('plantMaterials', fn (Builder $plantMaterials): Builder => $plantMaterials
-                    ->where('plant_id', $this->getOwnerRecord()->plant_id)
-                    ->where('is_enabled', true)))
+                ->where('is_active', true))
             ->first();
 
         if ($balance === null) {
-            return 'Material no disponible para el Servicio.';
+            return 'Sin saldo disponible para este Servicio.';
         }
 
         $material = Material::query()->with('unit')->find($balance->material_id);

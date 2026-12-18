@@ -42,9 +42,10 @@ cantidades.
 Desde MV-061, la relación local `plant_materials` tiene PK técnica, FKs
 restrictivas a Planta y Material, `is_enabled` y unique `(plant_id, material_id)`;
 se reactiva la misma fila, no se duplica ni borra histórico. Sus relaciones
-Eloquent son `Plant::plantMaterials()` y `Material::plantMaterials()`; no hay
-filtro implícito, pues la disponibilidad se consulta explícitamente combinando
-material global activo y habilitación local.
+Eloquent son `Plant::plantMaterials()` y `Material::plantMaterials()`; la
+asociación permanece disponible para administración y restricciones futuras.
+En la fase operativa MV-072, los movimientos consultan el catálogo global activo
+y no requieren habilitación local.
 
 No se almacenan existencias ni movimientos en estas dos entidades. La baja local
 no afecta otras Plantas, existencias ni relaciones históricas. Una baja global
@@ -131,7 +132,8 @@ se aceptan actividades del mismo Servicio en estado `pending` o `in_progress`,
 sin marca de cancelación; la salida no modifica la actividad, avances ni Programa.
 
 La salida requiere el inventario inicial aprobado y completamente materializado,
-Material activo y habilitado para la Planta del Servicio y saldo suficiente. El
+Material global activo y saldo suficiente; no requiere una asociación habilitada
+en `plant_materials`. El
 historial del Relation Manager es de sólo lectura. La coherencia entre actividad,
 saldo y Periodo continúa siendo una validación de aplicación además de las FKs;
 las operaciones futuras deben invocar la frontera transaccional y no asumir que
@@ -956,17 +958,18 @@ se guarda tanto para salida como para recobro; `reason` conserva las
 observaciones. Las cantidades siguen siendo positivas y exactas a tres
 decimales; N/R no se mezclan ni se compensan automáticamente.
 
-FIX-MV-070-01 conserva el esquema: si el material R habilitado no tiene una fila
+FIX-MV-070-01 conserva el esquema: si el material R activo no tiene una fila
 en `service_material_balances`, el primer recobro ligado a actividad crea una
 fila operativa desde `0.000` después de verificar el inventario inicial aplicado.
 El movimiento es `entry`, no `initial`, y la clave única Servicio/Material
 previene duplicados. Las entradas generales MV-065 no crean saldos faltantes.
 
-La entrada ligada a actividad valida `MaterialType::Recobro`, material global
-activo y habilitación local. Con inventario inicial aplicado, si no hay fila de
+La entrada ligada a actividad valida `MaterialType::Recobro` y material global
+activo. Con inventario inicial aplicado, si no hay fila de
 saldo propio, FIX-MV-070-01 la crea en `0.000` en la transacción y registra la
 entrada; un saldo existente de cero también admite entrada. Las entradas generales
-MV-065 sí requieren una fila preexistente. Los movimientos son inmutables. La
+MV-065 también pueden crear el primer saldo después de la barrera de inventario
+inicial. Los movimientos son inmutables. La
 transacción de captura revierte actividad/avance/evento y cualquier movimiento
 previo si una operación posterior falla. La garantía real de locks/concurrencia
 sigue requiriendo validación MariaDB aislada; SQLite no demuestra el bloqueo
@@ -981,3 +984,18 @@ un material clasificado R que se instala desde existencias sigue siendo una
 salida. La selección de recobro opcional se reserva a piezas retiradas
 reutilizables (sustitución MV-070). Las entradas de recepción MV-065 y los ajustes
 autorizados MV-069 conservan sus operaciones y reglas independientes.
+
+## MV-072 — elegibilidad operativa de materiales
+
+La referencia vigente para movimientos es `materials`: sólo se aceptan filas
+globalmente activas. No se requiere ni se crea una fila de `plant_materials` al
+registrar movimientos. La tabla conserva sus claves, relaciones y habilitaciones
+históricas para su uso administrativo/futuro; el cambio no migra ni transforma
+registros.
+
+Una primera recepción general N/R puede crear `service_material_balances` desde
+`0.000` y registrar `entry`, siempre después de `InventoryInitialMaterializationGuard`,
+con Periodo abierto, autorización y transacción. El recobro ligado a actividad
+sólo acepta R y conserva su primera entrada desde cero. `exit` y ajustes requieren
+saldo existente; `exit` además requiere saldo suficiente. Saldos y movimientos
+siguen siendo independientes por Servicio/Material, nunca por Planta.

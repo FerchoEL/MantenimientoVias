@@ -6,7 +6,6 @@ use App\Models\InventoryMovement;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\Plant;
-use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use App\Models\User;
 use Brick\Math\BigDecimal;
@@ -97,16 +96,9 @@ class InventoryExitRegistration
                 }
 
                 $material = Material::query()->lockForUpdate()->find($materialId);
-                $plantMaterial = PlantMaterial::query()
-                    ->where('plant_id', $plant->getKey())
-                    ->where('material_id', $materialId)
-                    ->where('is_enabled', true)
-                    ->lockForUpdate()
-                    ->first();
-
-                if ($material === null || ! $material->is_active || $plantMaterial === null) {
+                if ($material === null || ! $material->is_active) {
                     throw ValidationException::withMessages([
-                        'material_id' => 'El material debe estar activo y habilitado para la Planta del Servicio.',
+                        'material_id' => 'El material debe estar activo en el catálogo global.',
                     ]);
                 }
 

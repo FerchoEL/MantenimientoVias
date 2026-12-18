@@ -2920,3 +2920,32 @@ ajustes MV-069. No se incorporó clasificación/detección automática de faltan
 conceptos nuevos, botones, modelos, permisos ni esquema. La validación de motor
 InnoDB concurrente permanece sujeta a contar con MariaDB de pruebas aislada;
 pruebas SQLite no acreditan los bloqueos físicos.
+
+## MV-072 — materiales activos sin habilitación operativa por Planta — 2026-12-18
+
+Implementada la decisión funcional de no exigir `plant_materials.is_enabled`
+para movimientos operativos actuales. Entradas, salidas, consumos, recobros y
+ajustes seleccionan Material activo del catálogo global; se conservaron la
+tabla, relaciones, datos de habilitación existentes y la habilitación automática
+histórica ligada a aprobar/sincronizar inventarios. No se modificaron registros
+ni se realizaron sincronizaciones.
+
+Las entradas generales N/R crean el saldo Servicio/Material en `0.000` si aún no
+existe, únicamente después de comprobar el inventario inicial completamente
+materializado. Registran `entry` y saldo en la transacción existente, sin crear
+`initial` ni tocar la revisión aprobada. Recobros mantienen sólo tipo R y su
+primera entrada desde cero; salidas N/R exigen saldo existente y suficiente; los
+ajustes conservan permiso y roles actuales y exigen saldo existente. No se
+alteraron Periodos, cantidades históricas, autorizaciones, independencia por
+Servicio, bloqueos ni trazabilidad.
+
+Validación sobre SQLite en memoria forzada y comprobada por `DatabaseTestCase`:
+`MaintenanceActivity` aprobó 105 pruebas y 704 aserciones. Pruebas dirigidas de
+entradas, salidas, ajustes, materialización, revisión y concurrencia: 100 pruebas,
+91 aprobadas, 9 omitidas y 657 aserciones. Suite completa: 731 pruebas, 712
+aprobadas, 19 omitidas, 0 fallidas y 4,265 aserciones (código 0). Las 18 pruebas
+que requieren MariaDB aislada no se ejecutaron porque no hay instancia/socket
+aislado disponible; una prueba de generación WebP se omitió por soporte faltante
+en el runtime. Pint y `git diff --check` quedan registrados en el entregable de
+esta implementación. No se ejecutaron migraciones/seeders operativos, no se
+consultó ni modificó MariaDB operativa, y no se hizo commit/push.

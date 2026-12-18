@@ -73,6 +73,11 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame('applied', app(InventoryInitialMaterialization::class)->materialize($reviewer, $service->getKey())['state']);
         $this->assertSame('150.000', $balance->fresh()->quantity);
         $this->assertSame(2, InventoryMovement::query()->count());
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $service->plant_id,
+            'material_id' => $material->getKey(),
+            'is_enabled' => true,
+        ]);
     }
 
     public function test_consecutive_entries_increment_the_previous_balance_without_overwriting(): void
@@ -115,38 +120,39 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame('0.125', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
     }
 
-    public function test_general_entries_still_accept_materials_n_and_r_but_do_not_create_missing_balances(): void
+    public function test_first_general_entries_for_active_n_and_r_create_zero_balances_without_plant_enablement(): void
     {
+        $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        [$service, , $supervisor] = $this->materializedService('5.000', $initialMaterial);
         $newMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
         $recoveryMaterial = Material::factory()->create(['type' => MaterialType::Recobro]);
-        [$service, , $supervisor] = $this->materializedService('5.000', $newMaterial, [[$recoveryMaterial, '0.000']]);
         $registration = app(InventoryEntryRegistration::class);
         $newEntry = $registration->register($supervisor, $service->getKey(), $newMaterial->getKey(), '1.000', '2026-12-12');
         $recoveryEntry = $registration->register($supervisor, $service->getKey(), $recoveryMaterial->getKey(), '2.000', '2026-12-12');
-        $unmaterializedRecovery = Material::factory()->create(['type' => MaterialType::Recobro]);
-        PlantMaterial::query()->create([
-            'plant_id' => $service->plant_id,
-            'material_id' => $unmaterializedRecovery->getKey(),
-            'is_enabled' => true,
-        ]);
 
-        $this->expectValidationField('material_id', fn () => $registration->register(
-            $supervisor,
-            $service->getKey(),
-            $unmaterializedRecovery->getKey(),
-            '1.000',
-            '2026-12-12',
-        ));
-
-        $this->assertSame('5.000', $newEntry->balance_before);
-        $this->assertSame('6.000', $newEntry->balance_after);
+        $this->assertSame('0.000', $newEntry->balance_before);
+        $this->assertSame('1.000', $newEntry->balance_after);
         $this->assertSame('0.000', $recoveryEntry->balance_before);
         $this->assertSame('2.000', $recoveryEntry->balance_after);
-        $this->assertDatabaseMissing('service_material_balances', [
+        $this->assertDatabaseHas('service_material_balances', [
             'maintenance_service_id' => $service->getKey(),
-            'material_id' => $unmaterializedRecovery->getKey(),
+            'material_id' => $newMaterial->getKey(),
+            'quantity' => '1.000',
         ]);
-        $this->assertSame(4, $service->inventoryMovements()->count());
+        $this->assertDatabaseHas('service_material_balances', [
+            'maintenance_service_id' => $service->getKey(),
+            'material_id' => $recoveryMaterial->getKey(),
+            'quantity' => '2.000',
+        ]);
+        $this->assertDatabaseMissing('plant_materials', [
+            'plant_id' => $service->plant_id,
+            'material_id' => $newMaterial->getKey(),
+        ]);
+        $this->assertDatabaseMissing('plant_materials', [
+            'plant_id' => $service->plant_id,
+            'material_id' => $recoveryMaterial->getKey(),
+        ]);
+        $this->assertSame(2, $service->inventoryMovements()->where('type', InventoryMovementType::Entry->value)->count());
     }
 
     public function test_zero_negative_overprecision_and_out_of_range_entries_are_rejected_without_writes(): void
@@ -211,11 +217,19 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame(1, $service->periods()->count());
     }
 
-    public function test_inactive_or_disabled_material_is_rejected(): void
+    public function test_active_material_is_receivable_when_locally_disabled_but_inactive_global_material_is_rejected(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('3.000');
         PlantMaterial::query()->where('plant_id', $service->plant_id)->where('material_id', $material->getKey())->update(['is_enabled' => false]);
 
+        $movement = app(InventoryEntryRegistration::class)->register(
+            $supervisor,
+            $service->getKey(),
+            $material->getKey(),
+            '1.000',
+            '2026-12-12',
+        );
+        $material->forceFill(['is_active' => false])->save();
         $this->expectValidationField('material_id', fn () => app(InventoryEntryRegistration::class)->register(
             $supervisor,
             $service->getKey(),
@@ -224,11 +238,18 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
             '2026-12-12',
         ));
 
-        $this->assertSame('3.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
-        $this->assertSame(1, InventoryMovement::query()->count());
+        $this->assertSame('3.000', $movement->balance_before);
+        $this->assertSame('4.000', $movement->balance_after);
+        $this->assertSame('4.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame(2, InventoryMovement::query()->count());
+        $this->assertDatabaseHas('plant_materials', [
+            'plant_id' => $service->plant_id,
+            'material_id' => $material->getKey(),
+            'is_enabled' => false,
+        ]);
     }
 
-    public function test_globally_inactive_material_and_material_enabled_only_for_another_plant_are_rejected(): void
+    public function test_global_inactive_material_is_rejected_but_other_plant_association_does_not_block_entry(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('3.000');
         $material->forceFill(['is_active' => false])->save();
@@ -246,16 +267,18 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $otherMaterial = Material::factory()->create();
         PlantMaterial::query()->create(['plant_id' => $otherPlant->getKey(), 'material_id' => $otherMaterial->getKey(), 'is_enabled' => true]);
 
-        $this->expectValidationField('material_id', fn () => app(InventoryEntryRegistration::class)->register(
+        $otherPlantEntry = app(InventoryEntryRegistration::class)->register(
             $supervisor,
             $service->getKey(),
             $otherMaterial->getKey(),
             '1.000',
             '2026-12-12',
-        ));
+        );
 
         $this->assertSame('3.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
-        $this->assertSame(1, InventoryMovement::query()->count());
+        $this->assertSame('0.000', $otherPlantEntry->balance_before);
+        $this->assertSame('1.000', $otherPlantEntry->balance_after);
+        $this->assertSame(2, InventoryMovement::query()->count());
     }
 
     public function test_entry_is_rejected_for_a_closed_period_or_a_service_that_no_longer_accepts_operations(): void
@@ -356,7 +379,8 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
 
     public function test_failure_after_movement_insert_rolls_back_movement_and_balance(): void
     {
-        [$service, $material, $supervisor] = $this->materializedService('8.000');
+        [$service, , $supervisor] = $this->materializedService('8.000');
+        $material = Material::factory()->create(['type' => MaterialType::Recobro]);
         Event::listen('eloquent.created: '.InventoryMovement::class, function (): void {
             throw new \RuntimeException('Falla de prueba después de insertar el movimiento.');
         });
@@ -368,21 +392,24 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
             $this->assertSame('Falla de prueba después de insertar el movimiento.', $exception->getMessage());
         }
 
-        $this->assertSame('8.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertDatabaseMissing('service_material_balances', [
+            'maintenance_service_id' => $service->getKey(),
+            'material_id' => $material->getKey(),
+        ]);
         $this->assertSame(1, InventoryMovement::query()->count());
+        $this->assertDatabaseMissing('inventory_movements', ['type' => InventoryMovementType::Entry->value]);
     }
 
     public function test_supervisor_can_register_an_entry_from_the_service_page_and_consult_its_history(): void
     {
-        [$service, $material, $supervisor] = $this->materializedService('20.000');
-        $this->actingAs($supervisor, 'web');
-        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
-
-        $this->assertDatabaseHas('plant_materials', [
+        [$service, , $supervisor] = $this->materializedService('20.000');
+        $material = Material::factory()->create(['type' => MaterialType::Nuevo]);
+        $this->assertDatabaseMissing('plant_materials', [
             'plant_id' => $service->plant_id,
             'material_id' => $material->getKey(),
-            'is_enabled' => true,
         ]);
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
 
         Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->getKey()])
             ->assertOk()
@@ -408,7 +435,9 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
 
         $manager->assertCanSeeTableRecords([$entry])->assertCanNotSeeTableRecords([$initialMovement]);
 
-        $this->assertSame('22.750', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame('0.000', $entry->balance_before);
+        $this->assertSame('2.750', $entry->balance_after);
+        $this->assertSame('2.750', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
         $this->assertSame(2, $service->inventoryMovements()->count());
     }
 

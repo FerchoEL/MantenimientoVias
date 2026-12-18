@@ -9,7 +9,6 @@ use App\InventoryMovementType;
 use App\Models\InventoryMovement;
 use App\Models\MaintenanceService;
 use App\Models\Material;
-use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use Brick\Math\BigDecimal;
 use Filament\Actions\Action;
@@ -106,25 +105,27 @@ class InventoryAdjustmentsRelationManager extends RelationManager
                     ->required()
                     ->searchable()
                     ->live()
-                    ->getSearchResultsUsing(fn (string $search): array => PlantMaterial::query()
-                        ->availableFor($service->plant)
-                        ->whereHas('material', fn (Builder $query): Builder => $query
-                            ->where(fn (Builder $materialQuery): Builder => $materialQuery
-                                ->where('code', 'like', "%{$search}%")
-                                ->orWhere('name', 'like', "%{$search}%")))
-                        ->with('material.unit')
+                    ->getSearchResultsUsing(fn (string $search): array => Material::query()
+                        ->where('is_active', true)
+                        ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
+                            ->where('maintenance_service_id', $service->getKey()))
+                        ->where(fn (Builder $query): Builder => $query
+                            ->where('code', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%"))
+                        ->with('unit')
                         ->limit(50)
                         ->get()
-                        ->mapWithKeys(fn (PlantMaterial $plantMaterial): array => [
-                            $plantMaterial->material_id => $this->materialLabel($plantMaterial->material),
+                        ->mapWithKeys(fn (Material $material): array => [
+                            $material->getKey() => $this->materialLabel($material),
                         ])->all())
                     ->getOptionLabelUsing(function (mixed $value) use ($service): ?string {
-                        $material = PlantMaterial::query()
-                            ->availableFor($service->plant)
-                            ->with('material.unit')
-                            ->where('material_id', $value)
-                            ->first()
-                            ?->material;
+                        $material = Material::query()
+                            ->where('is_active', true)
+                            ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
+                                ->where('maintenance_service_id', $service->getKey()))
+                            ->with('unit')
+                            ->whereKey($value)
+                            ->first();
 
                         return $material === null ? null : $this->materialLabel($material);
                     }),

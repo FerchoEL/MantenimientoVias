@@ -94,7 +94,8 @@ física debe validarse en MariaDB aislada.
 Reautoriza el permiso existente `maintenance.inventory.move` y `operate()` del
 Servicio; el Supervisor requiere asignación vigente, mientras Administrador y
 Jefe conservan las reglas existentes de visibilidad. Exige Servicio, Planta y
-Cliente activos, Material global activo y habilitación local en la Planta.
+Cliente activos y Material global activo; los movimientos operativos no exigen
+habilitación previa en `plant_materials`.
 
 La fecha resuelve exactamente un Periodo abierto ya existente del mismo Servicio;
 no se invoca la apertura automática ni se crea o cambia un Periodo. Antes de
@@ -115,7 +116,7 @@ real en MariaDB aislada y la operación manual siguen pendientes.
 
 `InventoryExitRegistration` registra una salida positiva contra una actividad
 del mismo Servicio. Exige actividad `pending` o `in_progress` no cancelada,
-inventario inicial completo, Material activo y habilitado para la Planta, saldo
+inventario inicial completo, Material global activo, saldo
 existente, cantidad disponible y fecha correspondiente a un Periodo abierto
 existente. Resuelve Periodo automáticamente, no crea cortes y no cambia el estado,
 avance, evidencias ni Programa de la actividad. El movimiento `exit` y el descuento
@@ -327,8 +328,8 @@ prohíbe eliminarlas.
 `InventoryAdjustmentRegistration` registra `adjustment_in` y `adjustment_out`
 únicamente sobre el saldo existente de Servicio/Material. Revalida que el actor
 sea Administrador o Jefe de supervisores con `maintenance.inventory.adjust`, que
-el Servicio, Planta y Cliente estén activos, que el material esté activo y
-habilitado, que el inventario inicial esté aplicado y que la fecha pertenezca a
+el Servicio, Planta y Cliente estén activos, que el material esté activo,
+que el inventario inicial esté aplicado y que la fecha pertenezca a
 un Periodo abierto existente. En la misma transacción, con el bloqueo por Servicio
 de MV-067, calcula el saldo con `BigDecimal`, crea un movimiento inmutable con
 responsable, fecha, Periodo y motivo, y actualiza el saldo; no asocia actividad ni
@@ -348,14 +349,15 @@ actividad, sin alterar las entradas generales MV-065. El recobro usa movimiento
 únicamente el saldo de ese Servicio/material R. El historial previo se muestra
 como lectura y nunca se vuelve a enviar.
 
-N/R siguen siendo materiales independientes. Sólo se permite un material R
-globalmente activo y habilitado para la Planta; MV-070 no reactiva ni habilita
-materiales. El inventario inicial aprobado debe estar completamente aplicado.
+N/R siguen siendo materiales independientes. Se permite un material R activo
+del catálogo global sin habilitación previa en la Planta. El inventario inicial
+aprobado debe estar completamente aplicado.
 Si un recobro R ligado a una actividad no tiene saldo del Servicio, su primer
 movimiento crea el saldo operativo en `0.000` dentro de la misma transacción y
 lo incrementa con `BigDecimal`; los siguientes recobros reutilizan esa fila.
 Esto no crea un movimiento `initial` ni altera el levantamiento aprobado. Las
-entradas generales MV-065 conservan su requisito de saldo existente.
+entradas generales MV-065 también pueden crear el primer saldo en cero, después
+de comprobar la aplicación completa del inventario inicial.
 
 ### MV-071 — instalación de material faltante
 
@@ -368,3 +370,16 @@ movimiento. Puede consumirse N o R existente, con autorización y saldo suficien
 La sustitución MV-070 puede añadir recobro R explícito; recepción MV-065 y ajuste
 MV-069 permanecen operaciones separadas. No hay detección automática ni catálogo
 especial de faltantes.
+
+### MV-072 — materiales globales activos en operaciones
+
+Las entradas, consumos, recobros y ajustes aceptan materiales activos del
+catálogo global sin exigir `plant_materials.is_enabled`. Las entradas generales
+pueden crear el saldo Servicio/Material en `0.000` únicamente tras validar la
+materialización completa del inventario inicial; nunca generan otro movimiento
+`initial`. Recobros siguen restringidos a materiales R y pueden crear su primer
+saldo. Consumos y ajustes requieren el saldo existente; consumos también exigen
+cantidad disponible. Permisos, Periodo abierto, Servicio/Planta/Cliente activos,
+asignación del Supervisor, transacciones, bloqueos y trazabilidad no cambian.
+`plant_materials` y la habilitación histórica se conservan para administración y
+posibles restricciones futuras.
