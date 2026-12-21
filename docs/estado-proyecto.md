@@ -2949,3 +2949,33 @@ aislado disponible; una prueba de generación WebP se omitió por soporte faltan
 en el runtime. Pint y `git diff --check` quedan registrados en el entregable de
 esta implementación. No se ejecutaron migraciones/seeders operativos, no se
 consultó ni modificó MariaDB operativa, y no se hizo commit/push.
+
+## MV-073 — diseño del inventario del corte por Periodo — 2026-12-18
+
+**Estado: diseño documentado, listo para revisión; sin implementación.** Se
+confirmó sobre modelos y migraciones existentes que los movimientos son
+inmutables, tienen asociación explícita al Periodo y fecha operativa
+`occurred_at`; el saldo `ServiceMaterialBalance` es únicamente actual y no sirve
+para reconstruir un corte histórico después de movimientos posteriores. El
+contrato propuesto usa un snapshot canónico único por Periodo y Material,
+consumible 1:1 por el reporte futuro.
+
+Para el primer Periodo, `initial` aporta apertura, nunca entradas; los siguientes
+parten del cierre congelado del Periodo anterior del mismo Servicio. Materiales
+nuevos parten de cero; se mantienen materiales sin movimiento con saldo de
+apertura y materiales con movimientos aunque cierren en cero. `entry`, `exit`,
+`adjustment_in` y `adjustment_out` se agregan por tipo, se conserva ajuste
+positivo/negativo separado y el cierre se calcula con precisión decimal exacta
+de tres posiciones. La pertenencia usa `maintenance_period_id`; se valida rango
+de `occurred_at`, pertenencia del saldo/Servicio y el instante `as_of`, sin usar
+`created_at` como fecha efectiva.
+
+Se propone cálculo provisional de lectura para Periodo abierto y snapshot
+inmutable al aprobar, atómico con la transición; cerrar no recalcula. El flujo
+actual de Periodos no implementa envío/aprobación: `close()` sólo permite pasar
+de aprobado a cerrado. MV-074 debe definir esa integración, backfill controlado
+de Periodos históricos, manejo de cortes inconsistentes/futuros y capacidad
+decimal de acumulados, además de validación InnoDB aislada. No se implementaron
+tablas, modelos, cierres ni continuidad, no se consultó ni modificó MariaDB, y
+no se ejecutaron pruebas porque MV-073 no añadió código ejecutable. El Gantt no
+fue modificado; MV-074 continúa pendiente.

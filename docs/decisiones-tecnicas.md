@@ -1573,3 +1573,111 @@ salidas/ajustes y tipo R para recobros); sólo se elimina el filtro operativo de
 habilitación local. La habilitación automática histórica al aprobar inventarios
 se conserva por compatibilidad, pero deja de ser requisito para nuevos
 movimientos.
+
+## MV-073 — diseño del inventario del corte por Periodo — 2026-12-18
+
+Referencia: solicitud «K&P GROUP — MV-073 — Diseñar inventario del corte por
+Periodo». Responsable: usuario responsable del proyecto. Alcance: diseño y
+validación técnica únicamente. No se implementan tablas, modelos, consultas,
+transiciones de Periodo, pantallas ni cierres.
+
+### Fuente de datos y contrato matemático
+
+El corte tiene identidad `(maintenance_period_id, material_id)`; el Periodo
+determina el Servicio y no se mezcla inventario entre Servicios aunque compartan
+Planta. El conjunto de materiales es la unión de líneas del snapshot anterior
+(cuando existe), movimientos `initial` del primer Periodo y materiales con
+movimientos válidos asociados al Periodo calculado. No se limita al levantamiento
+inicial ni a `plant_materials`. Se preservan líneas de saldo inicial sin
+movimientos y líneas con movimientos que terminen en cero.
+
+En el primer Periodo, `initial` asociado al Periodo es la existencia inicial, no
+una entrada ordinaria. Para Periodos posteriores, la inicial es el
+`final_quantity` del snapshot definitivo inmediatamente anterior del mismo
+Servicio. Si falta la línea anterior, la apertura es `0.000`; un corte posterior
+no se calcula como definitivo si falta el snapshot previo o la continuidad es
+inconsistente. Un material nuevo durante cualquier Periodo inicia en `0.000`.
+No se reconstruyen cortes anteriores desde `service_material_balances`, que es
+el saldo actual y puede incluir movimientos posteriores.
+
+Se agrupan por `service_material_balance.material_id` y tipo, sin deduplicar por
+código, actor, actividad o cantidad:
+
+| Componente | Tipos incluidos | Efecto |
+|---|---|---:|
+| Inicial | `initial` sólo para primer Periodo; en posteriores, snapshot previo | se toma como base |
+| Entradas | `entry` | suma (incluye recepción y recobro R) |
+| Salidas | `exit` | resta (incluye consumos N y R) |
+| Ajuste positivo | `adjustment_in` | suma |
+| Ajuste negativo | `adjustment_out` | resta |
+| Final | cálculo exacto | `inicial + entradas - salidas + ajuste positivo - ajuste negativo` |
+
+Los importes son cantidades positivas a escala 3; la dirección procede del tipo.
+`BigDecimal` calcula la fórmula y detecta desbordamientos, sin `float` ni
+redondeos intermedios. Se preservan ambos acumulados de ajuste y se deriva su
+neto. En consulta provisional se fija un `as_of` para esa evaluación; puede
+variar en una consulta posterior.
+
+### Periodo y tiempo efectivo
+
+La relación explícita `inventory_movements.maintenance_period_id` es la fuente
+principal de pertenencia. El cálculo valida que el Periodo pertenezca al Servicio
+solicitado, que el saldo del movimiento pertenezca al mismo Servicio y que
+`occurred_at` sea coherente con el rango inclusivo del Periodo. Una inconsistencia
+causa rechazo visible; no se reasigna por inferencia de fecha. El instante
+`as_of` excluye movimientos posteriores. `created_at` es auditoría de inserción y
+nunca sustituye `occurred_at`. Los Periodos consecutivos son inclusivos por día
+y el siguiente inicia el día posterior al anterior.
+
+MV-063 confirma que `inventory_movements` tiene FK a saldo y Periodo, tipos
+`initial`, `entry`, `exit`, `adjustment_in`, `adjustment_out`, cantidad y saldos
+`DECIMAL(14,3) UNSIGNED`, `occurred_at`, actor y `created_at`; no tiene
+`updated_at` y el modelo impide editar/eliminar. Sus índices incluyen
+`(maintenance_period_id, occurred_at, id)` y
+`(service_material_balance_id, occurred_at, id)`. `service_material_balances`
+es único por Servicio/Material y guarda saldo actual. El modelo valida coherencia
+Periodo/Servicio/saldo en aplicación; no equivale a FK compuesta física. Los
+futuros escritores/cálculos deben revalidar estas relaciones y no presumir que
+Eloquent protege escrituras SQL directas.
+
+### Snapshot propuesto y materialización
+
+Se recomienda un snapshot histórico canónico 1:1 con Periodo, consumible por el
+Reporte futuro sin duplicar sus líneas. El diseño de tablas/campos está en
+`docs/modelo-datos.md`: cabecera única por Periodo con
+`materialized_at`/`materialized_by`; líneas únicas por snapshot/Material con FK,
+snapshots de código, nombre, tipo N/R, unidad (nombre y símbolo), apertura,
+entradas, salidas, ajustes positivo/negativo y cierre. Las FKs serían
+restrictivas; cabecera y líneas serían inmutables tras insertarse. No se replica
+Servicio, grupo, habilitación local ni reporte.
+
+Periodo `open` sólo ofrece cálculo provisional de lectura, sin snapshot
+persistido. El diseño propone crear el snapshot definitivo atómicamente con la
+aprobación; cerrado no lo recalcula. `maintenance_periods` define estados `open`,
+`submitted`, `changes_requested`, `approved` y `closed`, y marcas `submitted_at`,
+`approved_at`, `closed_at`, pero el flujo implementado sólo permite que
+`close()` marque `closed` desde `approved`: todavía no hay envío/aprobación de
+Periodo. MV-074 integrará el snapshot a la transición aprobatoria, asegurará que
+aprobado/cerrado tenga exactamente un snapshot y no reescribirá uno existente.
+
+### Decisiones técnicas reservadas a MV-074
+
+- Confirmar punto transaccional de materialización (aprobación frente a cierre),
+  tratamiento provisional de `submitted`/`changes_requested` y actoría durable.
+  Se recomienda congelar en aprobación y exigir snapshot antes de cerrar.
+- Confirmar backfill controlado para Periodos ya aprobados/cerrados. Sólo puede
+  reconstruirse secuencialmente desde el primer `initial` y movimientos
+  inmutables con asociaciones/fechas coherentes; no inferir desde saldo actual ni
+  modificar movimientos. Cortes incompletos se bloquean, no se completan en
+  silencio.
+- Validar en MariaDB aislada precisión, overflow de agregados y SQL de suma. Se
+  propone `DECIMAL(14,3)` para apertura/cierre y `DECIMAL(65,3)` para acumulados,
+  con `BigDecimal`; la amplitud debe aprobarse antes de migrar.
+- Definir rechazo si hay movimientos posteriores al instante de aprobación o
+  fuera del rango del Periodo, si falta el snapshot anterior o falla la igualdad
+  aritmética.
+- Definir pruebas InnoDB para locks, unicidad y concurrencia; SQLite no acredita
+  bloqueos ni comportamiento físico `UNSIGNED`.
+
+MV-073 deja el diseño listo para revisión; no marca MV-074 como iniciada ni
+autorizada. No se validaron datos operativos ni se cambió el Gantt.

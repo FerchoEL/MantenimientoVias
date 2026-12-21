@@ -19,7 +19,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
 | MV-063/MV-064-C: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | FK nullable única desde movimiento inicial a línea aprobada; no duplicar Planta ni Servicio derivable del Periodo |
 | MV-064-A: `inventory_liftings`, `inventory_lifting_lines`, `inventory_lifting_events` | captura inicial única por Servicio, revisión y evento de envío | encabezado único por Servicio; líneas únicas por levantamiento/revisión/material; eventos únicos por levantamiento/revisión/tipo; FKs restrictivas |
-| Propuestas FIX-AUD-INVENTARIO-01: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | initial, entries, exits, adjustments, final por Periodo | snapshot canónico único; el Reporte futuro 1:1 lo consume, no replica sus líneas |
+| Diseño MV-073 (no implementado): `maintenance_period_inventories` y `maintenance_period_inventory_lines` | snapshot canónico por Periodo y línea por Material con cantidades y atributos congelados | cabecera única por Periodo; línea única por snapshot/Material; FK restrictivas; Reporte futuro 1:1 lo consume |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
 | Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
 | `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
@@ -999,3 +999,31 @@ con Periodo abierto, autorización y transacción. El recobro ligado a actividad
 sólo acepta R y conserva su primera entrada desde cero. `exit` y ajustes requieren
 saldo existente; `exit` además requiere saldo suficiente. Saldos y movimientos
 siguen siendo independientes por Servicio/Material, nunca por Planta.
+
+## MV-073 — diseño del inventario del corte (no implementado)
+
+La propuesta es un único snapshot definitivo por `maintenance_periods.id`, sin
+guardar `maintenance_service_id` redundante: el Servicio se obtiene del Periodo.
+No hay tablas, modelos ni migraciones MV-073 en el esquema actual.
+
+| Tabla propuesta | Columnas propuestas | Integridad e índices propuestos |
+|---|---|---|
+| `maintenance_period_inventories` | `id`; `maintenance_period_id`; `materialized_at`; `materialized_by`; `created_at` | FK restrictiva a Periodo y Usuario; UNIQUE(`maintenance_period_id`); inmutable después de crear |
+| `maintenance_period_inventory_lines` | `id`; `maintenance_period_inventory_id`; `material_id`; `material_code_snapshot`; `material_name_snapshot`; `material_type_snapshot`; `unit_name_snapshot`; `unit_symbol_snapshot`; `initial_quantity`; `entries_quantity`; `exits_quantity`; `adjustment_in_quantity`; `adjustment_out_quantity`; `final_quantity`; `created_at` | FKs restrictivas a cabecera y Material; UNIQUE(`maintenance_period_inventory_id`, `material_id`); índice por `material_id` si se requiere consulta inversa |
+
+Los snapshots congelan código, nombre, tipo N/R y nombre/símbolo de unidad para
+que el reporte histórico no cambie con el catálogo. No se copia grupo, estado
+global ni habilitación local. No se almacena neto de ajustes; se deriva como
+positivos menos negativos. Inicial y final tienen el límite del saldo actual
+(`DECIMAL(14,3) UNSIGNED`); los cuatro acumulados de flujo requieren amplitud
+superior a una sola fila de movimiento, por lo que se propone
+`DECIMAL(65,3) UNSIGNED` (precisión máxima M=65 documentada por
+[MariaDB](https://mariadb.com/docs/server/reference/data-types/numeric-data-types/decimal))
+más validación explícita de overflow con `BigDecimal`. Confirmar capacidad y
+compatibilidad SQLite/MariaDB antes de migrar en MV-074.
+
+La cabecera representa sólo un snapshot definitivo. La vista provisional de un
+Periodo abierto sería cálculo de lectura y no crearía cabecera ni líneas. La
+decisión de aprobación/cierre, backfill de Periodos históricos y verificación
+física de límites/índices permanece reservada a MV-074; consultar la sección
+MV-073 de `docs/decisiones-tecnicas.md`.

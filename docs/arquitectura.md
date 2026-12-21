@@ -383,3 +383,36 @@ cantidad disponible. Permisos, Periodo abierto, Servicio/Planta/Cliente activos,
 asignación del Supervisor, transacciones, bloqueos y trazabilidad no cambian.
 `plant_materials` y la habilitación histórica se conservan para administración y
 posibles restricciones futuras.
+
+### MV-073 — diseño del inventario por Periodo — 2026-12-18
+
+El inventario del corte se diseña como un snapshot canónico 1:1 con
+`MaintenancePeriod`, con líneas únicas por Material. No se copia saldo entre
+Servicios: el Servicio es parte de la identidad del Periodo y sus materiales se
+obtienen de las líneas del snapshot anterior y de los movimientos asociados al
+Periodo actual. `ServiceMaterialBalance` sigue siendo el saldo operativo actual,
+no una fuente para reconstruir cortes históricos.
+
+Para el primer Periodo, `initial` origina la apertura y nunca suma a Entradas.
+En los siguientes, la apertura es el final inmutable del snapshot inmediatamente
+anterior del mismo Servicio. Materiales nuevos comienzan en `0.000`; los
+materiales que ya tenían línea se conservan aunque no tengan movimientos, y los
+que tuvieron movimientos durante el corte se conservan incluso si terminan en
+cero. `entry`, `exit`, `adjustment_in` y `adjustment_out` se agregan por Material
+y FK explícita al Periodo.
+
+El resultado usa `BigDecimal` y cantidades exactas a tres decimales:
+`final = initial + entries - exits + adjustment_in - adjustment_out`. Los
+ajustes positivos y negativos se congelan por separado y su neto se deriva. Los
+movimientos se seleccionan por `maintenance_period_id`, verificando que su
+`occurred_at` sea coherente con el rango del Periodo y no posterior al instante
+de corte. `created_at` no reemplaza la fecha efectiva. Los límites de fecha son
+inclusivos por día; los Periodos consecutivos deben seguir siendo adyacentes.
+
+En `open` la consulta es provisional y sólo incorpora movimientos existentes
+hasta su instante de cálculo; no se persiste como histórico. El snapshot
+definitivo se persiste una sola vez y de forma atómica al aprobar el Periodo; el
+cierre posterior no lo recalcula. La implementación del cálculo, snapshot,
+transición de aprobación, continuidad y pruebas de persistencia queda fuera de
+MV-073 y se reserva a MV-074. El detalle de columnas, claves y decisiones
+pendientes está en `docs/decisiones-tecnicas.md` y `docs/modelo-datos.md`.
