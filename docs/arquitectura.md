@@ -409,10 +409,18 @@ movimientos se seleccionan por `maintenance_period_id`, verificando que su
 de corte. `created_at` no reemplaza la fecha efectiva. Los límites de fecha son
 inclusivos por día; los Periodos consecutivos deben seguir siendo adyacentes.
 
-En `open` la consulta es provisional y sólo incorpora movimientos existentes
-hasta su instante de cálculo; no se persiste como histórico. El snapshot
-definitivo se persiste una sola vez y de forma atómica al aprobar el Periodo; el
-cierre posterior no lo recalcula. La implementación del cálculo, snapshot,
-transición de aprobación, continuidad y pruebas de persistencia queda fuera de
-MV-073 y se reserva a MV-074. El detalle de columnas, claves y decisiones
-pendientes está en `docs/decisiones-tecnicas.md` y `docs/modelo-datos.md`.
+En `open`, `MaintenancePeriodInventoryConsolidation::calculate()` ofrece un
+cálculo provisional de lectura hasta su instante de cálculo. La operación
+`materialize()` persiste atómicamente un único snapshot para un Periodo
+`approved`, con actor y fecha; rechaza Periodos futuros y movimientos válidos
+posteriores al instante guardado como `materialized_at`. No crea movimientos ni
+actualiza el saldo operativo. Servicio y Periodo se bloquean en el orden usado
+por las operaciones de inventario; se exige la cadena anterior y el cierre
+exige snapshot si hay movimientos del Periodo actual o continúa un corte ya
+materializado. Historial de movimientos del Servicio sin una cadena materializada
+no bloquea por sí solo un Periodo vacío. Cabecera y líneas son inmutables
+mediante el dominio Eloquent. La integración futura corresponde a la transacción
+de aprobación: después de bloquear Servicio/Periodo y validar autorización y
+estado, invocar `materialize()` antes de confirmar la transición a `approved`.
+Esa transición todavía no existe, por lo que no se agrega un bloqueo anticipado
+ni una interfaz; véase `docs/decisiones-tecnicas.md`.

@@ -2979,3 +2979,38 @@ decimal de acumulados, además de validación InnoDB aislada. No se implementaro
 tablas, modelos, cierres ni continuidad, no se consultó ni modificó MariaDB, y
 no se ejecutaron pruebas porque MV-073 no añadió código ejecutable. El Gantt no
 fue modificado; MV-074 continúa pendiente.
+
+## MV-074 — cierre y continuidad de saldos — 2026-12-21
+
+**Estado: implementación parcial; falta integrar el snapshot con una transición
+real de aprobación de Periodo.** Se añadieron las tablas definitivas
+`maintenance_period_inventories` y `maintenance_period_inventory_lines`, con
+unicidad por Periodo y por Material, FKs restrictivas, snapshots de catálogo,
+apertura/cierre `DECIMAL(14,3)` y flujos `DECIMAL(65,3)`. El dominio
+`MaintenancePeriodInventoryConsolidation` calcula provisionalmente sin escribir
+y materializa de forma transaccional únicamente Periodos aprobados. Admin/Jefe
+usan el permiso actual; Supervisor no puede materializar. Los cortes son
+idempotentes e inmutables por Eloquent. Se rechaza materializar antes del inicio
+de un Periodo futuro o cuando hay movimientos del Periodo posteriores al instante
+guardado. No se generan movimientos ni se mutan saldos operativos.
+
+El primer corte usa movimientos `initial` como apertura; los siguientes toman el
+cierre persistido inmediatamente anterior del mismo Servicio. Se conservan
+materiales sin movimiento, agotados y añadidos posteriormente, incluidos N/R
+independientes. Se validan relaciones, fechas, secuencia aritmética, continuidad
+y capacidad decimal con `BigDecimal`. El cierre exige snapshot si el Periodo
+actual tiene movimientos o continúa una cadena con snapshot anterior; el
+historial del Servicio por sí solo no bloquea un Periodo vacío sin esa
+continuidad. El cierre no crea el snapshot. Como no existe envío ni aprobación
+operativa del Periodo, la integración queda pendiente en la transacción futura
+de aprobación, después de bloqueos y validación y antes del commit. Tampoco se
+reconstruyen automáticamente Periodos históricos cerrados sin snapshot.
+
+Pruebas dirigidas: `MaintenancePeriodInventoryConsolidationTest` aprobó 17
+pruebas/67 aserciones y `MaintenancePeriodLifecycleTest` aprobó 61/233. La suite
+general sobre SQLite `:memory:` aprobó 729 pruebas, omitió 20, no tuvo fallos y
+alcanzó 4,332 aserciones (código 0). `InventoryConcurrencyMariaDbTest` quedó
+omitida en sus 10 casos por no disponer de socket MariaDB aislado. Pint
+(`--dirty --format agent`) y `git diff --check` aprobaron. No se
+ejecutaron migraciones o seeders operativos, no se accedió a
+`kp_mantenimiento_vias`, no se cambió el Gantt y no se realizó commit/push.

@@ -131,6 +131,11 @@ class MaintenanceService extends Model
         return $this->hasManyThrough(InventoryMovement::class, ServiceMaterialBalance::class, 'maintenance_service_id', 'service_material_balance_id');
     }
 
+    public function periodInventories(): HasManyThrough
+    {
+        return $this->hasManyThrough(MaintenancePeriodInventory::class, MaintenancePeriod::class, 'maintenance_service_id', 'maintenance_period_id');
+    }
+
     public function inventoryEntries(): HasManyThrough
     {
         return $this->inventoryMovements()->where('inventory_movements.type', InventoryMovementType::Entry->value);

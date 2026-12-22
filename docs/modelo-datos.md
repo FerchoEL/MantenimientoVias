@@ -1000,30 +1000,27 @@ sólo acepta R y conserva su primera entrada desde cero. `exit` y ajustes requie
 saldo existente; `exit` además requiere saldo suficiente. Saldos y movimientos
 siguen siendo independientes por Servicio/Material, nunca por Planta.
 
-## MV-073 — diseño del inventario del corte (no implementado)
+## MV-074 — inventario materializado por Periodo
 
-La propuesta es un único snapshot definitivo por `maintenance_periods.id`, sin
-guardar `maintenance_service_id` redundante: el Servicio se obtiene del Periodo.
-No hay tablas, modelos ni migraciones MV-073 en el esquema actual.
+`maintenance_period_inventories` guarda un snapshot definitivo único por
+Periodo, fecha y actor. `maintenance_period_inventory_lines` guarda una línea
+por Material y cabecera, con FKs restrictivas, unicidad
+(`maintenance_period_inventory_id`, `material_id`) e índice por Material. No se
+duplica el Servicio: se resuelve por `maintenance_period_id`.
 
-| Tabla propuesta | Columnas propuestas | Integridad e índices propuestos |
-|---|---|---|
-| `maintenance_period_inventories` | `id`; `maintenance_period_id`; `materialized_at`; `materialized_by`; `created_at` | FK restrictiva a Periodo y Usuario; UNIQUE(`maintenance_period_id`); inmutable después de crear |
-| `maintenance_period_inventory_lines` | `id`; `maintenance_period_inventory_id`; `material_id`; `material_code_snapshot`; `material_name_snapshot`; `material_type_snapshot`; `unit_name_snapshot`; `unit_symbol_snapshot`; `initial_quantity`; `entries_quantity`; `exits_quantity`; `adjustment_in_quantity`; `adjustment_out_quantity`; `final_quantity`; `created_at` | FKs restrictivas a cabecera y Material; UNIQUE(`maintenance_period_inventory_id`, `material_id`); índice por `material_id` si se requiere consulta inversa |
+Las líneas congelan código, nombre, tipo N/R y unidad (nombre/símbolo), además
+de apertura, entradas, salidas, ajustes positivos/negativos y cierre. Apertura
+y cierre son `DECIMAL(14,3) UNSIGNED`; los acumulados son `DECIMAL(65,3)
+UNSIGNED`. El dominio calcula con `BigDecimal`, rechaza negativos, valida
+overflow y verifica `final = initial + entries - exits + adjustment_in -
+adjustment_out`. No se persisten grupo, habilitación local ni neto de ajustes.
 
-Los snapshots congelan código, nombre, tipo N/R y nombre/símbolo de unidad para
-que el reporte histórico no cambie con el catálogo. No se copia grupo, estado
-global ni habilitación local. No se almacena neto de ajustes; se deriva como
-positivos menos negativos. Inicial y final tienen el límite del saldo actual
-(`DECIMAL(14,3) UNSIGNED`); los cuatro acumulados de flujo requieren amplitud
-superior a una sola fila de movimiento, por lo que se propone
-`DECIMAL(65,3) UNSIGNED` (precisión máxima M=65 documentada por
-[MariaDB](https://mariadb.com/docs/server/reference/data-types/numeric-data-types/decimal))
-más validación explícita de overflow con `BigDecimal`. Confirmar capacidad y
-compatibilidad SQLite/MariaDB antes de migrar en MV-074.
-
-La cabecera representa sólo un snapshot definitivo. La vista provisional de un
-Periodo abierto sería cálculo de lectura y no crearía cabecera ni líneas. La
-decisión de aprobación/cierre, backfill de Periodos históricos y verificación
-física de límites/índices permanece reservada a MV-074; consultar la sección
-MV-073 de `docs/decisiones-tecnicas.md`.
+La consulta provisional sólo opera sobre Periodos abiertos y no escribe. La
+materialización sólo acepta un Periodo aprobado, congela los valores una vez,
+reutiliza el snapshot en llamadas repetidas y no toca movimientos ni saldos
+operativos. Periodos posteriores parten del cierre del anterior del mismo
+Servicio; se rechaza saltar cortes previos o una discontinuidad en frecuencias
+periódicas. El cierre actual requiere el snapshot si el Servicio tiene
+movimientos de inventario. No hay todavía una transición aprobatoria que invoque
+automáticamente el servicio; los Periodos históricos cerrados sin snapshot no
+se reconstruyen automáticamente.

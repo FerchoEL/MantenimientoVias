@@ -220,6 +220,25 @@ class InventoryConcurrencyMariaDbTest extends MariaDbTestCase
         $this->assertSame('75.125', $context['service']->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
     }
 
+    public function test_concurrent_period_snapshot_materialization_creates_one_immutable_cut(): void
+    {
+        $material = Material::factory()->create();
+        $context = $this->serviceWithApprovedInventory([[$material, '75.125']]);
+        $period = $context['service']->periods()->sole();
+        $period->update(['status' => MaintenancePeriodStatus::Approved, 'approved_at' => now()]);
+
+        $results = $this->runConcurrent([$context['service']->getKey()], [
+            $this->operation('period-snapshot', $context, ['period_id' => $period->getKey()]),
+            $this->operation('period-snapshot', $context, ['period_id' => $period->getKey()]),
+        ]);
+
+        $this->assertSame(['ok', 'ok'], $results);
+        $this->assertSame(1, $period->inventory()->count());
+        $this->assertSame(1, $period->inventory()->firstOrFail()->lines()->count());
+        $this->assertSame('75.125', $period->inventory()->firstOrFail()->lines()->sole()->final_quantity);
+        $this->assertSame(1, InventoryMovement::query()->where('type', InventoryMovementType::Initial->value)->count());
+    }
+
     public function test_concurrent_captures_lock_shared_materials_in_sorted_order_and_remain_atomic(): void
     {
         $firstMaterial = Material::factory()->create();
@@ -327,6 +346,8 @@ try {
         app(App\InventoryAdjustmentRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['movement_type'], $operation['quantity'], '2026-12-12', 'Prueba de ajuste concurrente.');
     } elseif ($operation['type'] === 'materialize') {
         app(App\InventoryInitialMaterialization::class)->materialize($actor, $serviceId);
+    } elseif ($operation['type'] === 'period-snapshot') {
+        app(App\MaintenancePeriodInventoryConsolidation::class)->materialize($actor, (int) $operation['period_id']);
     } else {
         app(App\MaintenanceActivityCapture::class)->create($actor, $serviceId, [
             'execution_date' => '2026-12-12',
@@ -491,6 +512,8 @@ PHPWORKER;
             'inventory_lifting_events',
             'service_material_balances',
             'inventory_movements',
+            'maintenance_period_inventories',
+            'maintenance_period_inventory_lines',
         ] as $table) {
             $engine = DB::selectOne(
                 'SELECT ENGINE AS engine FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?',

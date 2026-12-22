@@ -106,6 +106,16 @@ class MaintenancePeriodLifecycle
                 throw ValidationException::withMessages(['status' => 'Solo se puede cerrar un periodo aprobado que no haya sido cerrado.']);
             }
 
+            $periodHasInventoryMovements = $period->inventoryMovements()->exists();
+            $continuesMaterializedInventory = $service->periods()
+                ->whereDate('start_date', '<', $period->start_date)
+                ->whereHas('inventory')
+                ->exists();
+
+            if (($periodHasInventoryMovements || $continuesMaterializedInventory) && ! $period->inventory()->exists()) {
+                throw ValidationException::withMessages(['inventory' => 'No se puede cerrar este Periodo sin materializar el corte de inventario requerido.']);
+            }
+
             $period->status = MaintenancePeriodStatus::Closed;
             $period->closed_at = now(config('app.timezone'));
             $period->save();

@@ -1660,24 +1660,47 @@ aprobación; cerrado no lo recalcula. `maintenance_periods` define estados `open
 Periodo. MV-074 integrará el snapshot a la transición aprobatoria, asegurará que
 aprobado/cerrado tenga exactamente un snapshot y no reescribirá uno existente.
 
-### Decisiones técnicas reservadas a MV-074
+### MV-074 — implementación parcial y decisiones pendientes — 2026-12-21
 
-- Confirmar punto transaccional de materialización (aprobación frente a cierre),
-  tratamiento provisional de `submitted`/`changes_requested` y actoría durable.
-  Se recomienda congelar en aprobación y exigir snapshot antes de cerrar.
-- Confirmar backfill controlado para Periodos ya aprobados/cerrados. Sólo puede
-  reconstruirse secuencialmente desde el primer `initial` y movimientos
-  inmutables con asociaciones/fechas coherentes; no inferir desde saldo actual ni
-  modificar movimientos. Cortes incompletos se bloquean, no se completan en
-  silencio.
-- Validar en MariaDB aislada precisión, overflow de agregados y SQL de suma. Se
-  propone `DECIMAL(14,3)` para apertura/cierre y `DECIMAL(65,3)` para acumulados,
-  con `BigDecimal`; la amplitud debe aprobarse antes de migrar.
-- Definir rechazo si hay movimientos posteriores al instante de aprobación o
-  fuera del rango del Periodo, si falta el snapshot anterior o falla la igualdad
-  aritmética.
-- Definir pruebas InnoDB para locks, unicidad y concurrencia; SQLite no acredita
-  bloqueos ni comportamiento físico `UNSIGNED`.
+Se implementaron las tablas y modelos canónicos del snapshot, la consulta
+provisional para Periodo abierto y `MaintenancePeriodInventoryConsolidation`.
+La materialización es transaccional, autorizada con los roles Administrador o
+Jefe y el permiso existente `maintenance.period.manage`, sólo para Periodos
+`approved`; las llamadas repetidas devuelven el corte existente. No se generan
+movimientos ficticios ni se actualizan `service_material_balances`. La
+continuidad se toma del snapshot anterior del mismo Servicio, no de su saldo
+actual; se rechazan Periodos anteriores sin materializar, huecos periódicos,
+movimientos fuera de fecha/Servicio y secuencias aritméticas inconsistentes.
+`close()` no recalcula. Exige snapshot si hay movimientos asociados al Periodo
+actual o si éste continúa un Periodo anterior ya materializado. Un movimiento
+histórico de otro Periodo, sin una cadena de snapshots, no obliga por sí solo al
+corte actual; así el cierre existente no se bloquea anticipadamente antes de
+implementar la aprobación.
 
-MV-073 deja el diseño listo para revisión; no marca MV-074 como iniciada ni
-autorizada. No se validaron datos operativos ni se cambió el Gantt.
+La materialización sólo se crea para Periodos aprobados (o se devuelve sin
+recalcular si ya existe), rechaza Periodos cuyo inicio aún es futuro y valida
+los movimientos contra el mismo instante que guarda como `materialized_at`.
+Los movimientos fechados después de ese instante rechazan el corte. La
+continuidad usa los movimientos del Periodo y el snapshot precedente del mismo
+Servicio; no consulta, crea ni sincroniza `plant_materials` y no exige
+habilitación local conforme a MV-072. La integración exacta pendiente
+corresponde a la transacción futura que apruebe el Periodo: después de bloquear
+Servicio y Periodo y validar autorización/estado,
+invocar `MaintenancePeriodInventoryConsolidation::materialize()` antes de
+confirmar la transición y el commit. No existe todavía esa operación de
+aprobación; MV-074 no agrega una transición o interfaz para simularla.
+
+El código confirma que el ciclo real de Periodos sólo implementa cierre desde
+`approved`; no hay transición de envío/aprobación. Por tanto, la materialización
+no se invoca automáticamente y la integración atómica con aprobación sigue
+pendiente de MV-081/MV-082 o de la actividad que incorpore esa transición. No se
+creó una pantalla o estado ficticio. No se implementó backfill automático: un
+Periodo histórico cerrado sin snapshot requiere una decisión y operación
+controlada explícita; no se reconstruye desde el saldo actual. `submitted` y
+`changes_requested` no generan snapshots.
+
+Los saldos inicial/final son `DECIMAL(14,3) UNSIGNED`; los flujos son
+`DECIMAL(65,3) UNSIGNED`, validados con `BigDecimal`. SQLite acredita lógica y
+esquema de prueba, no la semántica física de InnoDB/UNSIGNED ni concurrencia. La
+validación MariaDB aislada y de locks queda pendiente si no se dispone del
+socket autorizado. No se consultaron ni modificaron datos operativos.
