@@ -329,6 +329,7 @@ class ActivitiesRelationManager extends RelationManager
         }
 
         $balance = $this->getOwnerRecord()->serviceMaterialBalances()
+            ->with('material.unit')
             ->where('material_id', $materialId)
             ->whereHas('material', fn (Builder $query): Builder => $query
                 ->where('is_active', true))
@@ -338,9 +339,12 @@ class ActivitiesRelationManager extends RelationManager
             return 'Sin saldo disponible para este Servicio.';
         }
 
-        $material = Material::query()->with('unit')->find($balance->material_id);
+        $material = $balance->material;
+        $label = sprintf('%s %s', $balance->quantity, $material?->unit?->symbol ?? '');
 
-        return sprintf('%s %s', $balance->quantity, $material?->unit?->symbol ?? '');
+        return $balance->inventoryWarning() === null
+            ? $label
+            : $label.' · ⚠ '.$balance->inventoryWarning();
     }
 
     private function materialConsumptionHistory(MaintenanceActivity $activity): HtmlString

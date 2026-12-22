@@ -253,6 +253,7 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
             'ownerRecord' => $service,
             'pageClass' => AdminViewMaintenanceService::class,
         ])->assertTableActionVisible('registerInventoryAdjustment')
+            ->assertTableActionVisible('configureInventoryMinimum')
             ->callAction(TestAction::make('registerInventoryAdjustment')->table(), [
                 'material_id' => $material->getKey(),
                 'type' => InventoryMovementType::AdjustmentIn->value,
@@ -267,12 +268,26 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
         $manager->assertCanSeeTableRecords([$movement]);
         $this->assertSame('22.500', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
 
+        $manager->callAction(TestAction::make('configureInventoryMinimum')->table(), [
+            'material_id' => $material->getKey(),
+            'minimum_quantity' => '25.000',
+        ])->assertHasNoFormErrors()
+            ->assertNotified('La existencia mínima se guardó correctamente.');
+
+        $this->assertDatabaseHas('service_material_balances', [
+            'maintenance_service_id' => $service->getKey(),
+            'material_id' => $material->getKey(),
+            'quantity' => '22.500',
+            'minimum_quantity' => '25.000',
+        ]);
+
         $this->actingAs($supervisor, 'web');
         Filament::setCurrentPanel(Filament::getPanel('supervisor'));
         Livewire::test(InventoryAdjustmentsRelationManager::class, [
             'ownerRecord' => $service,
             'pageClass' => SupervisorViewMaintenanceService::class,
         ])->assertTableActionHidden('registerInventoryAdjustment')
+            ->assertTableActionHidden('configureInventoryMinimum')
             ->assertCanSeeTableRecords([$movement]);
     }
 

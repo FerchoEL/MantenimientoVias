@@ -234,13 +234,16 @@ class MaintenanceServiceResource extends Resource
                         }
 
                         $balance = ServiceMaterialBalance::query()
+                            ->with('material.unit')
                             ->where('maintenance_service_id', $service->getKey())
                             ->where('material_id', $get('material_id'))
                             ->first();
 
-                        return $balance === null
-                            ? 'Sin saldo previo; la entrada inicializará el saldo en 0.000.'
-                            : (string) $balance->quantity;
+                        if ($balance === null) {
+                            return 'Sin saldo previo; la entrada inicializará el saldo en 0.000.';
+                        }
+
+                        return static::balanceStatusLabel($balance);
                     }),
                 TextInput::make('quantity')
                     ->label('Cantidad recibida')
@@ -332,11 +335,12 @@ class MaintenanceServiceResource extends Resource
                         }
 
                         $balance = ServiceMaterialBalance::query()
+                            ->with('material.unit')
                             ->where('maintenance_service_id', $service->getKey())
                             ->where('material_id', $get('material_id'))
                             ->first();
 
-                        return $balance === null ? 'Sin saldo previo; no se puede registrar una salida.' : (string) $balance->quantity;
+                        return $balance === null ? 'Sin saldo previo; no se puede registrar una salida.' : static::balanceStatusLabel($balance);
                     }),
                 TextInput::make('quantity')
                     ->label('Cantidad utilizada')
@@ -417,6 +421,15 @@ class MaintenanceServiceResource extends Resource
     private static function exitMaterialOptionLabel(Material $material, mixed $balanceQuantity): string
     {
         return sprintf('%s — %s (%s) · Disponible: %s', $material->code, $material->name, $material->unit->symbol, $balanceQuantity ?? '0.000');
+    }
+
+    private static function balanceStatusLabel(ServiceMaterialBalance $balance): string
+    {
+        $label = (string) $balance->quantity.' '.($balance->material?->unit?->symbol ?? '');
+
+        return $balance->inventoryWarning() === null
+            ? $label
+            : $label.' · ⚠ '.$balance->inventoryWarning();
     }
 
     private static function materialOptionLabel(Material $material): string

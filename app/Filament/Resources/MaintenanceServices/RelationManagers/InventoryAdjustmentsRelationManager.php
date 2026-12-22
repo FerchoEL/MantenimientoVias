@@ -20,6 +20,7 @@ use Filament\Forms\Components\TextInput;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\Utilities\Set;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
@@ -81,7 +82,10 @@ class InventoryAdjustmentsRelationManager extends RelationManager
                 TextColumn::make('performer.name')->label('Responsable'),
                 TextColumn::make('period.start_date')->label('Periodo')->formatStateUsing(fn (mixed $state, InventoryMovement $record): string => $record->period->start_date->format('d/m/Y').' – '.$record->period->end_date->format('d/m/Y')),
             ])
-            ->headerActions([$this->registerAdjustmentAction()])
+            ->headerActions([
+                $this->configureMinimumAction(),
+                $this->registerAdjustmentAction(),
+            ])
             ->recordActions([])
             ->toolbarActions([])
             ->defaultSort('occurred_at', 'desc');
@@ -175,6 +179,79 @@ class InventoryAdjustmentsRelationManager extends RelationManager
             });
     }
 
+    private function configureMinimumAction(): Action
+    {
+        $service = $this->getOwnerRecord();
+
+        return Action::make('configureInventoryMinimum')
+            ->label('Configurar mínimos')
+            ->icon(Heroicon::OutlinedExclamationTriangle)
+            ->authorize(fn (): bool => $this->canAdjust($service))
+            ->visible(fn (): bool => $this->canAdjust($service))
+            ->modalHeading('Configurar existencia mínima')
+            ->modalSubmitActionLabel('Guardar mínimo')
+            ->schema([
+                Select::make('material_id')
+                    ->label('Material con saldo en este Servicio')
+                    ->required()
+                    ->searchable()
+                    ->live()
+                    ->getSearchResultsUsing(fn (string $search): array => Material::query()
+                        ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
+                            ->where('maintenance_service_id', $service->getKey()))
+                        ->where(fn (Builder $query): Builder => $query
+                            ->where('code', 'like', "%{$search}%")
+                            ->orWhere('name', 'like', "%{$search}%"))
+                        ->with('unit')
+                        ->orderBy('code')
+                        ->limit(50)
+                        ->get()
+                        ->mapWithKeys(fn (Material $material): array => [$material->getKey() => $this->materialLabel($material)])
+                        ->all())
+                    ->getOptionLabelUsing(function (mixed $value) use ($service): ?string {
+                        $material = Material::query()
+                            ->whereHas('serviceMaterialBalances', fn (Builder $query): Builder => $query
+                                ->where('maintenance_service_id', $service->getKey()))
+                            ->with('unit')
+                            ->whereKey($value)
+                            ->first();
+
+                        return $material === null ? null : $this->materialLabel($material);
+                    })
+                    ->afterStateUpdated(function (Set $set, mixed $state) use ($service): void {
+                        $minimum = ServiceMaterialBalance::query()
+                            ->where('maintenance_service_id', $service->getKey())
+                            ->where('material_id', $state)
+                            ->value('minimum_quantity');
+
+                        $set('minimum_quantity', $minimum);
+                    }),
+                TextInput::make('minimum_quantity')
+                    ->label('Existencia mínima (opcional)')
+                    ->numeric()
+                    ->nullable()
+                    ->step('0.001')
+                    ->rules(['nullable', 'decimal:0,3'])
+                    ->helperText('Deje vacío para desactivar la alerta de mínimo.'),
+            ])
+            ->action(function (array $data) use ($service): void {
+                if (! $this->canAdjust($service)) {
+                    abort(403);
+                }
+
+                $balance = ServiceMaterialBalance::query()
+                    ->where('maintenance_service_id', $service->getKey())
+                    ->where('material_id', $data['material_id'])
+                    ->firstOrFail();
+                $balance->minimum_quantity = filled($data['minimum_quantity'] ?? null)
+                    ? (string) $data['minimum_quantity']
+                    : null;
+                $balance->save();
+
+                Notification::make()->title('La existencia mínima se guardó correctamente.')->success()->send();
+            });
+    }
+
     private function canAdjust(MaintenanceService $service): bool
     {
         $user = auth()->user();
@@ -205,7 +282,11 @@ class InventoryAdjustmentsRelationManager extends RelationManager
             return 'Este material no tiene saldo inicial aplicado en el Servicio.';
         }
 
-        return $balance->quantity.' '.($balance->material->unit?->symbol ?? '');
+        $label = $balance->quantity.' '.($balance->material->unit?->symbol ?? '');
+
+        return $balance->inventoryWarning() === null
+            ? $label
+            : $label.' · ⚠ '.$balance->inventoryWarning();
     }
 
     private function projectedBalanceLabel(MaintenanceService $service, mixed $materialId, mixed $type, mixed $quantity): string

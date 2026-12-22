@@ -17,7 +17,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `maintenance_programs/items` | period_id, concepto, ubicación, fecha, asignado?, estado | programa por periodo |
 | `maintenance_activities/photos` | period_id, concepto, ubicación, supervisor, fecha, estado, evidencia | fotos fuera de BD |
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
-| MV-063/MV-064-C: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material; movimientos auditables por Periodo | FK nullable única desde movimiento inicial a línea aprobada; no duplicar Planta ni Servicio derivable del Periodo |
+| MV-063/MV-064-C/MV-075: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material, con `minimum_quantity` opcional | FK nullable única desde movimiento inicial a línea aprobada; mínimo nullable `DECIMAL(14,3) UNSIGNED`, independiente por Servicio/Material; no duplicar Planta ni Servicio derivable del Periodo |
 | MV-064-A: `inventory_liftings`, `inventory_lifting_lines`, `inventory_lifting_events` | captura inicial única por Servicio, revisión y evento de envío | encabezado único por Servicio; líneas únicas por levantamiento/revisión/material; eventos únicos por levantamiento/revisión/tipo; FKs restrictivas |
 | Diseño MV-073 (no implementado): `maintenance_period_inventories` y `maintenance_period_inventory_lines` | snapshot canónico por Periodo y línea por Material con cantidades y atributos congelados | cabecera única por Periodo; línea única por snapshot/Material; FK restrictivas; Reporte futuro 1:1 lo consume |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
@@ -138,6 +138,15 @@ historial del Relation Manager es de sólo lectura. La coherencia entre activida
 saldo y Periodo continúa siendo una validación de aplicación además de las FKs;
 las operaciones futuras deben invocar la frontera transaccional y no asumir que
 Eloquent equivale a restricciones físicas compuestas de MariaDB.
+
+### MV-075 — mínimos opcionales de inventario — 2026-12-22
+
+`service_material_balances.minimum_quantity` es nullable `DECIMAL(14,3) UNSIGNED`.
+Un valor nulo desactiva la alerta; sólo existe advertencia cuando el saldo exacto
+es menor al mínimo. El saldo cero se identifica visualmente aunque no se haya
+configurado mínimo. El mínimo no interviene en entradas, salidas, recobros,
+ajustes ni en la consolidación inmutable de MV-074; no se agrega habilitación por
+Planta ni se modifica el historial de movimientos.
 
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 

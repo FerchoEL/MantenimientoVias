@@ -129,6 +129,25 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         $this->assertSame(1, $activity->inventoryMovements()->where('type', InventoryMovementType::Exit->value)->count());
     }
 
+    public function test_exit_is_allowed_when_the_resulting_balance_falls_below_the_optional_minimum(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('5.000');
+        $activity = $this->activity($service, $supervisor, 'in_progress');
+        $balance = $service->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail();
+        $balance->minimum_quantity = '4.000';
+        $balance->save();
+
+        $movement = $this->register($supervisor, $service, $activity, $material, '2.000');
+
+        $this->assertSame('5.000', $movement->balance_before);
+        $this->assertSame('2.000', $movement->quantity);
+        $this->assertSame('3.000', $movement->balance_after);
+        $this->assertSame('3.000', $balance->fresh()->quantity);
+        $this->assertSame('4.000', $balance->fresh()->minimum_quantity);
+        $this->assertTrue($balance->fresh()->isBelowMinimum());
+        $this->assertSame(2, $service->inventoryMovements()->count());
+    }
+
     public function test_zero_balance_cannot_be_consumed(): void
     {
         [$service, $material, $supervisor] = $this->materializedService('0.000');

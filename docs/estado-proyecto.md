@@ -3014,3 +3014,16 @@ omitida en sus 10 casos por no disponer de socket MariaDB aislado. Pint
 (`--dirty --format agent`) y `git diff --check` aprobaron. No se
 ejecutaron migraciones o seeders operativos, no se accedió a
 `kp_mantenimiento_vias`, no se cambió el Gantt y no se realizó commit/push.
+
+## MV-075 — mínimos y advertencias sencillas de inventario — 2026-12-22
+
+Implementación acotada: `service_material_balances.minimum_quantity` nullable
+`DECIMAL(14,3) UNSIGNED`; se configura desde la sección existente de ajustes,
+con la autorización actual de Admin/Jefe. Los formularios existentes muestran
+una señal visual si el saldo queda por debajo del mínimo y distinguen saldo cero.
+El mínimo no bloquea movimientos ni cambia registros auditables o snapshots
+MV-074. Pruebas dirigidas sobre SQLite en memoria: 76 aprobadas y 459 aserciones
+(modelo, ajustes, salidas y consolidación MV-074). La suite general no quedó
+validada en esta ejecución; su resultado permanece pendiente. No se aplicó la
+migración a MariaDB operativa ni se ejecutaron seeders. La validación manual de
+presentación queda pendiente del usuario.

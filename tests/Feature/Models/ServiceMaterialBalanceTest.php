@@ -15,13 +15,14 @@ use Tests\DatabaseTestCase;
 
 class ServiceMaterialBalanceTest extends DatabaseTestCase
 {
-    public function test_balance_schema_keeps_only_service_material_quantity_and_timestamps(): void
+    public function test_balance_schema_includes_the_optional_service_material_minimum(): void
     {
         $this->assertTrue(Schema::hasColumns('service_material_balances', [
             'id',
             'maintenance_service_id',
             'material_id',
             'quantity',
+            'minimum_quantity',
             'created_at',
             'updated_at',
         ]));
@@ -29,6 +30,9 @@ class ServiceMaterialBalanceTest extends DatabaseTestCase
         $this->assertFalse(Schema::hasColumn('service_material_balances', 'condition'));
         $this->assertFalse(Schema::hasColumn('service_material_balances', 'unit_id'));
         $this->assertSame('numeric', Schema::getColumnType('service_material_balances', 'quantity'));
+        $this->assertSame('numeric', Schema::getColumnType('service_material_balances', 'minimum_quantity'));
+        $columns = collect(Schema::getColumns('service_material_balances'))->keyBy('name');
+        $this->assertTrue($columns->get('minimum_quantity')['nullable']);
     }
 
     public function test_balance_keeps_service_and_new_or_recovery_materials_independent(): void
@@ -70,6 +74,76 @@ class ServiceMaterialBalanceTest extends DatabaseTestCase
         }
 
         $this->assertSame('0.000', $balance->fresh()->quantity);
+    }
+
+    public function test_optional_minimum_reports_only_balances_strictly_below_the_threshold(): void
+    {
+        $withoutMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '4.000']);
+        $belowMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '4.999', 'minimum_quantity' => '5.000']);
+        $equalToMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '5.000', 'minimum_quantity' => '5.000']);
+        $aboveMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '5.001', 'minimum_quantity' => '5.000']);
+
+        $this->assertNull($withoutMinimum->minimum_quantity);
+        $this->assertNull($withoutMinimum->inventoryWarning());
+        $this->assertTrue($belowMinimum->isBelowMinimum());
+        $this->assertSame('Existencia por debajo del mínimo de 5.000.', $belowMinimum->inventoryWarning());
+        $this->assertFalse($equalToMinimum->isBelowMinimum());
+        $this->assertNull($equalToMinimum->inventoryWarning());
+        $this->assertFalse($aboveMinimum->isBelowMinimum());
+        $this->assertNull($aboveMinimum->inventoryWarning());
+    }
+
+    public function test_zero_balance_is_reported_with_or_without_a_minimum(): void
+    {
+        $withoutMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '0.000']);
+        $belowMinimum = ServiceMaterialBalance::factory()->create(['quantity' => '0.000', 'minimum_quantity' => '1.000']);
+
+        $this->assertSame('Existencia en cero.', $withoutMinimum->inventoryWarning());
+        $this->assertSame('Existencia en cero; por debajo del mínimo de 1.000.', $belowMinimum->inventoryWarning());
+    }
+
+    public function test_minimum_accepts_exact_decimal_values_and_rejects_invalid_values(): void
+    {
+        $balance = ServiceMaterialBalance::factory()->create(['minimum_quantity' => '1.125']);
+
+        $this->assertSame('1.125', $balance->refresh()->minimum_quantity);
+
+        foreach (['-0.001', '1.0001', '100000000000.000'] as $minimum) {
+            $balance->minimum_quantity = $minimum;
+
+            try {
+                $balance->save();
+                $this->fail("The minimum {$minimum} should have been rejected.");
+            } catch (ValidationException $exception) {
+                $this->assertArrayHasKey('minimum_quantity', $exception->errors());
+            }
+
+            $this->assertSame('1.125', $balance->fresh()->minimum_quantity);
+        }
+
+        $balance->minimum_quantity = null;
+        $balance->save();
+
+        $this->assertNull($balance->fresh()->minimum_quantity);
+    }
+
+    public function test_minimum_is_independent_between_services_sharing_a_material(): void
+    {
+        $material = Material::factory()->create();
+        $firstService = MaintenanceService::factory()->create();
+        $secondService = MaintenanceService::factory()->create();
+        $firstBalance = ServiceMaterialBalance::factory()->for($firstService, 'service')->for($material)->create([
+            'quantity' => '3.000',
+            'minimum_quantity' => '4.000',
+        ]);
+        $secondBalance = ServiceMaterialBalance::factory()->for($secondService, 'service')->for($material)->create([
+            'quantity' => '3.000',
+        ]);
+
+        $this->assertSame('4.000', $firstBalance->minimum_quantity);
+        $this->assertTrue($firstBalance->isBelowMinimum());
+        $this->assertNull($secondBalance->minimum_quantity);
+        $this->assertNull($secondBalance->inventoryWarning());
     }
 
     public function test_balance_rejects_duplicate_service_material_pairs(): void

@@ -63,7 +63,10 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
         [$service, $period, $manager] = $this->serviceWithAppliedInitial([[$material, '18.375']]);
         $period->update(['status' => MaintenancePeriodStatus::Approved, 'approved_at' => now()]);
         $movementCount = InventoryMovement::query()->count();
-        $balanceBefore = $service->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail()->quantity;
+        $balance = $service->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail();
+        $balance->minimum_quantity = '20.000';
+        $balance->save();
+        $balanceBefore = $balance->quantity;
 
         $line = app(MaintenancePeriodInventoryConsolidation::class)->materialize($manager, $period->getKey())->lines()->sole();
 
@@ -71,6 +74,7 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
         $this->assertSame('18.375', $line->final_quantity);
         $this->assertSame($movementCount, InventoryMovement::query()->count());
         $this->assertSame($balanceBefore, $service->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail()->quantity);
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail()->minimum_quantity);
     }
 
     public function test_new_material_is_included_and_zero_and_exhausted_materials_are_preserved(): void

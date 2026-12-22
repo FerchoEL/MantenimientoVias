@@ -1704,3 +1704,15 @@ Los saldos inicial/final son `DECIMAL(14,3) UNSIGNED`; los flujos son
 esquema de prueba, no la semántica física de InnoDB/UNSIGNED ni concurrencia. La
 validación MariaDB aislada y de locks queda pendiente si no se dispone del
 socket autorizado. No se consultaron ni modificaron datos operativos.
+
+## MV-075 — mínimos opcionales y advertencia visual — 2026-12-22
+
+Responsable: usuario responsable del proyecto. Cada saldo Servicio/Material
+puede tener `minimum_quantity` nullable `DECIMAL(14,3) UNSIGNED`; no configurarlo
+significa no mostrar alerta de mínimo. La advertencia se activa estrictamente
+cuando `quantity < minimum_quantity`; el saldo cero tiene señalización propia.
+El mínimo es informativo: nunca rechaza entradas, salidas, recobros o ajustes, no
+crea ni modifica movimientos y no forma parte de los snapshots inmutables MV-074.
+La configuración reutiliza el Relation Manager existente de ajustes y las
+autorizaciones actuales, sin permiso nuevo ni requisito de habilitación local
+por Planta. Cambio de esquema: una migración aditiva nullable.
