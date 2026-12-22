@@ -7,6 +7,8 @@ use App\Filament\Resources\MaintenanceServices\RelationManagers\FindingsRelation
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryAdjustmentsRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryEntriesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryExitsRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryMovementsRelationManager;
+use App\Filament\Resources\MaintenanceServices\RelationManagers\ServiceMaterialBalancesRelationManager;
 use App\Filament\Resources\MaintenanceServices\RelationManagers\WorkProgramItemsRelationManager;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListHistoricalMaintenanceServices;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ListMaintenanceServices;
@@ -72,6 +74,8 @@ class MaintenanceServiceResource extends Resource
             'entradas' => InventoryEntriesRelationManager::class,
             'salidas' => InventoryExitsRelationManager::class,
             'ajustes' => InventoryAdjustmentsRelationManager::class,
+            'existencias' => ServiceMaterialBalancesRelationManager::class,
+            'movimientos' => InventoryMovementsRelationManager::class,
         ];
     }
 

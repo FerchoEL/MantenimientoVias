@@ -148,6 +148,20 @@ configurado mínimo. El mínimo no interviene en entradas, salidas, recobros,
 ajustes ni en la consolidación inmutable de MV-074; no se agrega habilitación por
 Planta ni se modifica el historial de movimientos.
 
+### MV-076 — consulta operativa por Servicio — 2026-12-22
+
+La interfaz usa las relaciones existentes `MaintenanceService::serviceMaterialBalances()`
+y `MaintenanceService::inventoryMovements()`. Para mostrar código, material,
+tipo, unidad, Periodo y responsable, las tablas cargan sus relaciones; no se
+crean tablas ni se alteran saldos, movimientos o snapshots.
+
+### MV-076 — consulta operativa por Servicio — 2026-12-22
+
+La interfaz usa las relaciones existentes `MaintenanceService::serviceMaterialBalances()`
+y `MaintenanceService::inventoryMovements()`. Para mostrar código, material,
+tipo, unidad, Periodo y responsable, las tablas cargan sus relaciones; no se
+crean tablas ni se alteran saldos, movimientos o snapshots.
+
 ### CIERRE-INVENTARIO-01 — selección editorial y alcance exacto del Reporte
 
 `MaintenanceActivity` representa la identidad lógica por Servicio y no tiene

@@ -424,3 +424,12 @@ de aprobación: después de bloquear Servicio/Periodo y validar autorización y
 estado, invocar `materialize()` antes de confirmar la transición a `approved`.
 Esa transición todavía no existe, por lo que no se agrega un bloqueo anticipado
 ni una interfaz; véase `docs/decisiones-tecnicas.md`.
+
+## MV-076 — consulta operativa por Servicio — 2026-12-22
+
+El detalle del Servicio presenta `service_material_balances` y movimientos con
+Relation Managers de sólo lectura. Las existencias representan el saldo actual;
+no se confunden con los snapshots inmutables por Periodo de MV-074. Las consultas
+se limitan a las relaciones del Servicio autorizado, reutilizan el permiso
+`maintenance.inventory.view` y cargan anticipadamente material, unidad, Periodo
+y responsable.

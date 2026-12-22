@@ -1716,3 +1716,14 @@ crea ni modifica movimientos y no forma parte de los snapshots inmutables MV-074
 La configuración reutiliza el Relation Manager existente de ajustes y las
 autorizaciones actuales, sin permiso nuevo ni requisito de habilitación local
 por Planta. Cambio de esquema: una migración aditiva nullable.
+
+## MV-076 — consulta de existencias y movimientos por Servicio — 2026-12-22
+
+Responsable: usuario responsable del proyecto. La consulta se incorpora al
+detalle existente del Servicio con Relation Managers de sólo lectura. Las
+existencias se leen de `service_material_balances`, incluyendo saldos cero y
+materiales inactivos con histórico; los movimientos se leen por la relación del
+Servicio y se ordenan por `occurred_at` e ID descendentes. Se reutilizan
+`maintenance.inventory.view` y la Policy existente; no se agrega permiso,
+escritura, migración ni materialización. Los cortes MV-074 permanecen separados
+del saldo operativo actual.

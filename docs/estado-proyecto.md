@@ -3023,7 +3023,20 @@ con la autorización actual de Admin/Jefe. Los formularios existentes muestran
 una señal visual si el saldo queda por debajo del mínimo y distinguen saldo cero.
 El mínimo no bloquea movimientos ni cambia registros auditables o snapshots
 MV-074. Pruebas dirigidas sobre SQLite en memoria: 76 aprobadas y 459 aserciones
-(modelo, ajustes, salidas y consolidación MV-074). La suite general no quedó
-validada en esta ejecución; su resultado permanece pendiente. No se aplicó la
-migración a MariaDB operativa ni se ejecutaron seeders. La validación manual de
-presentación queda pendiente del usuario.
+(modelo, ajustes, salidas y consolidación MV-074). La suite completa se validó
+posteriormente en SQLite de pruebas: 757 pruebas, 737 aprobadas, 20 omitidas,
+4,438 aserciones y código 0. Las pruebas de InnoDB requieren MariaDB aislada.
+No se aplicó la migración a MariaDB operativa ni se ejecutaron seeders. La
+validación manual de presentación queda pendiente del usuario.
+
+## MV-076 — consulta de existencias y movimientos — 2026-12-22
+
+Se agregan secciones de sólo lectura al detalle existente del Servicio en `/admin`
+y `/supervisor`. Existencias incluye materiales N/R, saldo cero y materiales
+inactivos con saldo, mínimo opcional y estado. El historial muestra los cinco
+tipos de movimiento y filtra por Periodo, Material y tipo. Las consultas quedan
+limitadas al Servicio autorizado y no escriben datos. Pruebas dirigidas: 114
+aprobadas y 747 aserciones; suite completa: 757 pruebas, 737 aprobadas y 20
+omitidas, 4,438 aserciones, código 0. Pint y `git diff --check` aprobaron. Las
+20 omisiones corresponden a pruebas MariaDB que requieren socket aislado. Falta
+revisión visual manual en navegador.
