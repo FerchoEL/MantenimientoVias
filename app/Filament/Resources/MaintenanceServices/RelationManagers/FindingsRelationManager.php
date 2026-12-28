@@ -29,6 +29,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Components\Utilities\Set;
 use Filament\Schemas\Schema;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -113,18 +114,29 @@ class FindingsRelationManager extends RelationManager
     public function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['period', 'creator', 'track', 'section.track', 'trackSwitch'])
+            ->modifyQueryUsing(fn (Builder $query): Builder => $query->with(['period', 'creator', 'resolver', 'track', 'section.track', 'trackSwitch'])
                 ->orderByDesc('detected_at')
                 ->orderByDesc('id'))
             ->columns([
                 TextColumn::make('detected_at')->label('Fecha de detección')->date('d/m/Y')->sortable(),
                 TextColumn::make('description')->label('Descripción')->limit(80)->tooltip(fn (MaintenanceFinding $record): string => $record->description)->wrap(),
+                TextColumn::make('follow_up')->label('Seguimiento')->state(fn (MaintenanceFinding $record): string => $record->resolved_at === null ? 'Sin atención registrada' : 'Atendido')->badge(),
                 TextColumn::make('period')->label('Periodo')->state(fn (MaintenanceFinding $record): string => $this->periodLabel($record->period)),
                 TextColumn::make('location')->label('Ubicación')->state(fn (MaintenanceFinding $record): string => $record->track?->name
                     ? $record->track->name.' / '.$record->section?->name
                     : ($record->trackSwitch?->name ?? 'Sin ubicación')),
                 TextColumn::make('creator.name')->label('Registró'),
                 TextColumn::make('created_at')->label('Fecha de captura')->dateTime('d/m/Y H:i')->sortable(),
+            ])
+            ->filters([
+                SelectFilter::make('follow_up')->label('Seguimiento')->options([
+                    'pending' => 'Sin atención registrada',
+                    'resolved' => 'Atendido',
+                ])->query(fn (Builder $query, array $data): Builder => match ($data['value'] ?? null) {
+                    'pending' => $query->whereNull('resolved_at'),
+                    'resolved' => $query->whereNotNull('resolved_at'),
+                    default => $query,
+                }),
             ])
             ->headerActions([
                 CreateAction::make()->label('Registrar hallazgo')->modalSubmitActionLabel('Guardar hallazgo')
@@ -143,6 +155,10 @@ class FindingsRelationManager extends RelationManager
                     }),
             ])
             ->recordActions([
+                Action::make('resolveFinding')->label('Marcar atendido')->requiresConfirmation()
+                    ->authorize(fn (MaintenanceFinding $record): bool => auth()->user()?->can('resolve', $record) ?? false)
+                    ->visible(fn (MaintenanceFinding $record): bool => $record->resolved_at === null)
+                    ->action(fn (MaintenanceFinding $record): MaintenanceFinding => app(MaintenanceFindingCapture::class)->resolve(auth()->user(), $this->getOwnerRecord()->id, $record->id)),
                 Action::make('addPhotos')->label('Agregar fotografías')->modalHeading('Agregar fotografías')->modalSubmitActionLabel('Guardar fotografías')
                     ->authorize(fn (MaintenanceFinding $record): bool => auth()->user()?->can('create', [MaintenanceFinding::class, $this->getOwnerRecord()]) ?? false)
                     ->visible(fn (MaintenanceFinding $record): bool => $record->evidences()->count() < (int) config('maintenance.finding_evidence.max_files'))
@@ -188,6 +204,9 @@ class FindingsRelationManager extends RelationManager
                             : ($record->trackSwitch?->name ?? 'Sin ubicación')),
                         Placeholder::make('creator')->label('Registró')->content(fn (MaintenanceFinding $record): string => $record->creator->name),
                         Placeholder::make('created_at')->label('Fecha de captura')->content(fn (MaintenanceFinding $record): string => $record->created_at->format('d/m/Y H:i')),
+                        Placeholder::make('resolution')->label('Atención')->content(fn (MaintenanceFinding $record): string => $record->resolved_at === null
+                            ? 'Sin atención registrada'
+                            : $record->resolved_at->format('d/m/Y H:i').' — '.$record->resolver->name),
                         Placeholder::make('description')->label('Descripción')->content(fn (MaintenanceFinding $record): string => $record->description)->columnSpanFull(),
                     ]),
             ]);

@@ -28,6 +28,12 @@ class MaintenanceFindingPolicy
         return false;
     }
 
+    public function resolve(User $user, MaintenanceFinding $finding): bool
+    {
+        return $user->can('view', $finding)
+            && $user->can('operate', [$finding->service, 'maintenance.finding.create']);
+    }
+
     public function delete(User $user, MaintenanceFinding $finding): bool
     {
         return false;

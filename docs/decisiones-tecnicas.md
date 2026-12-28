@@ -1126,6 +1126,28 @@ requiere sólo autorización de consulta del hallazgo, no las condiciones actual
 de escritura. No hay eliminación, edición, estados, seguimiento ni fotografías
 obligatorias.
 
+## MV-079 — atención mínima de hallazgos — 2026-12-28
+
+Responsable funcional: responsable del proyecto; referencia: solicitud MV-079 y
+RN-018/RN-019. Se incorpora una acción de atención única y no reversible desde
+el Servicio autorizado. La fecha de detección, Periodo original, descripción,
+capturista y fotografías permanecen intactos. Se registra el instante de atención
+en `resolved_at` y el actor en `resolved_by`; ambos son nulos hasta que se registre
+la atención. La acción requiere el permiso existente de captura, Servicio
+operable, asignación vigente para Supervisor y un único Periodo abierto para la
+fecha actual. No se crean permisos ni aprobaciones de hallazgos.
+
+Un hallazgo con campos nulos se muestra como «Sin atención registrada»: en filas
+anteriores a MV-079 esto no demuestra que permaneciera pendiente históricamente.
+La migración no reconstruye ni modifica la historia anterior. Se consulta por
+Servicio y permanece visible en cortes posteriores sin duplicarse. Para MV-080,
+los detectados se identifican por su Periodo original; las atenciones registradas
+por el instante `resolved_at` y las fechas del Periodo. No hay FK al Periodo de
+atención ni historial previo de reaperturas o correcciones, por lo que ese cruce
+depende de límites de Periodo fiables y no permite reconstruir estados anteriores
+a esta funcionalidad. La migración aditiva requiere aplicación autorizada; su
+reversión eliminaría las fechas y responsables de atención que se hubieran guardado.
+
 ## AUD-INVENTARIO-01 — inventario independiente por Servicio — 2026-12-09
 
 Responsable funcional: responsable del proyecto. RN-INV-001 reemplaza para el

@@ -22,7 +22,7 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | Diseño MV-073 (no implementado): `maintenance_period_inventories` y `maintenance_period_inventory_lines` | snapshot canónico por Periodo y línea por Material con cantidades y atributos congelados | cabecera única por Periodo; línea única por snapshot/Material; FK restrictivas; Reporte futuro 1:1 lo consume |
 | Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
 | Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
-| `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional | histórico inmutable; sin criticidad, resolución ni fotografías en MV-054 |
+| `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional y atención opcional | Periodo y detección originales conservados; `resolved_at` y `resolved_by` registran la atención desde MV-079 |
 
 ## MV-059 / MV-060 — catálogo global de materiales
 

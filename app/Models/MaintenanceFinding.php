@@ -125,6 +125,11 @@ class MaintenanceFinding extends Model
         return $this->belongsTo(User::class, 'created_by');
     }
 
+    public function resolver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'resolved_by');
+    }
+
     public function track(): BelongsTo
     {
         return $this->belongsTo(Track::class);
@@ -147,6 +152,6 @@ class MaintenanceFinding extends Model
 
     protected function casts(): array
     {
-        return ['detected_at' => 'date'];
+        return ['detected_at' => 'date', 'resolved_at' => 'datetime'];
     }
 }

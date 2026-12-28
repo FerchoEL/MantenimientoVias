@@ -103,6 +103,18 @@ class MaintenanceFindingEvidenceUploadTest extends DatabaseTestCase
         $this->get(route('maintenance-finding-evidences.show', $evidence))->assertRedirect(route('filament.admin.auth.login'));
     }
 
+    public function test_resolution_preserves_finding_evidence_and_its_private_access(): void
+    {
+        $actor = $this->user('Administrador');
+        [$service, $finding] = $this->finding($actor);
+        $evidence = app(MaintenanceFindingEvidenceUpload::class)->upload($actor, $service->id, $finding->id, [UploadedFile::fake()->image('privada.jpg')])->sole();
+
+        app(MaintenanceFindingCapture::class)->resolve($actor, $service->id, $finding->id);
+
+        $this->assertSame($evidence->id, $finding->evidences()->sole()->id);
+        $this->actingAs($actor)->get(route('maintenance-finding-evidences.show', $evidence))->assertOk()->assertHeader('content-type', 'image/webp');
+    }
+
     public function test_missing_private_finding_photo_returns_not_found_to_an_authorized_user(): void
     {
         $actor = $this->user('Administrador');

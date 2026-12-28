@@ -18,6 +18,35 @@ use Illuminate\Validation\ValidationException;
 
 class MaintenanceFindingCapture
 {
+    public function resolve(User $actor, int $serviceId, int $findingId): MaintenanceFinding
+    {
+        return DB::transaction(function () use ($actor, $serviceId, $findingId): MaintenanceFinding {
+            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+            $authenticatedActor = User::query()->findOrFail($actor->id);
+            $finding = $service->findings()->lockForUpdate()->findOrFail($findingId);
+            Gate::forUser($authenticatedActor)->authorize('resolve', $finding);
+
+            if ($finding->resolved_at !== null) {
+                throw ValidationException::withMessages(['finding' => 'El hallazgo ya fue marcado como atendido.']);
+            }
+
+            $date = CarbonImmutable::now(config('app.timezone'));
+            $periods = $service->periods()->whereDate('start_date', '<=', $date->toDateString())
+                ->whereDate('end_date', '>=', $date->toDateString())->lockForUpdate()->get();
+
+            if ($periods->count() !== 1 || $periods->first()->status !== MaintenancePeriodStatus::Open) {
+                throw ValidationException::withMessages(['finding' => 'La atención requiere un Periodo abierto vigente del Servicio.']);
+            }
+
+            $this->assertSupervisorAssignment($authenticatedActor, $service, $date->startOfDay());
+            $finding->resolved_at = $date;
+            $finding->resolved_by = $authenticatedActor->id;
+            $finding->save();
+
+            return $finding;
+        });
+    }
+
     /** @param array<string, mixed> $data
      * @param  array<int, UploadedFile>  $photos
      */

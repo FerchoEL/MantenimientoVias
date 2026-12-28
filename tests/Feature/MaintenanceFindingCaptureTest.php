@@ -21,6 +21,7 @@ use Filament\Actions\CreateAction;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\ValidationException;
 use Livewire\Livewire;
@@ -44,6 +45,8 @@ class MaintenanceFindingCaptureTest extends DatabaseTestCase
         $finding = $this->capture($administrator, $service, $period, [
             'description' => '  Se detectó desgaste localizado.  ',
             'created_by' => $this->user('Supervisor')->id,
+            'resolved_at' => '2026-12-10 10:00:00',
+            'resolved_by' => $administrator->id,
         ]);
 
         $this->assertSame($service->id, $finding->maintenance_service_id);
@@ -51,6 +54,8 @@ class MaintenanceFindingCaptureTest extends DatabaseTestCase
         $this->assertSame('2026-12-10', $finding->detected_at->toDateString());
         $this->assertSame('Se detectó desgaste localizado.', $finding->description);
         $this->assertSame($administrator->id, $finding->created_by);
+        $this->assertNull($finding->resolved_at);
+        $this->assertNull($finding->resolved_by);
         $this->assertNull($finding->track_id);
         $this->assertNull($finding->track_section_id);
         $this->assertNull($finding->track_switch_id);
@@ -208,6 +213,89 @@ class MaintenanceFindingCaptureTest extends DatabaseTestCase
         Livewire::test(FindingsRelationManager::class, ['ownerRecord' => $foreignService, 'pageClass' => SupervisorViewMaintenanceService::class])
             ->assertForbidden();
         $this->assertSame($supervisor->id, $service->findings()->sole()->created_by);
+    }
+
+    public function test_assigned_supervisor_resolves_a_prior_period_finding_without_rewriting_its_history(): void
+    {
+        $supervisor = $this->user('Supervisor');
+        [$service, $period] = $this->context();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($supervisor)->for($service, 'service')->create([
+            'start_date' => '2026-12-01', 'end_date' => '2026-12-31',
+        ]);
+        $finding = $this->capture($supervisor, $service, $period, ['description' => 'Riel desgastado.']);
+        $originalCreatedAt = $finding->created_at->toDateTimeString();
+        $period->update(['status' => MaintenancePeriodStatus::Closed]);
+        $nextPeriod = MaintenancePeriod::factory()->for($service, 'service')->create([
+            'start_date' => '2026-12-16', 'end_date' => '2026-12-30', 'status' => MaintenancePeriodStatus::Open,
+        ]);
+        $this->travelTo(Carbon::parse('2026-12-20 12:00:00', config('app.timezone')));
+        $this->actingAs($supervisor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+
+        $manager = Livewire::test(FindingsRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class]);
+        $manager->filterTable('follow_up', 'pending')->assertCanSeeTableRecords([$finding])
+            ->callAction(TestAction::make('resolveFinding')->table($finding))->assertHasNoActionErrors();
+
+        $finding->refresh();
+        $this->assertSame($period->id, $finding->maintenance_period_id);
+        $this->assertSame('2026-12-10', $finding->detected_at->toDateString());
+        $this->assertSame('Riel desgastado.', $finding->description);
+        $this->assertSame($originalCreatedAt, $finding->created_at->toDateTimeString());
+        $this->assertSame('2026-12-20 12:00:00', $finding->resolved_at->toDateTimeString());
+        $this->assertSame($supervisor->id, $finding->resolved_by);
+        $this->assertSame(1, $service->findings()->whereBetween('resolved_at', [
+            $nextPeriod->start_date->copy()->startOfDay(), $nextPeriod->end_date->copy()->endOfDay(),
+        ])->count());
+        $this->assertSame(1, $service->findings()->count());
+        $this->assertSame(0, $nextPeriod->findings()->count());
+        $this->assertSame(0, $service->activities()->count());
+        $this->assertSame(0, $service->inventoryMovements()->count());
+        $manager->resetTableFilters()->filterTable('follow_up', 'resolved')->assertCanSeeTableRecords([$finding]);
+        $this->expectValidation('finding', fn (): MaintenanceFinding => app(MaintenanceFindingCapture::class)->resolve($supervisor, $service->id, $finding->id));
+    }
+
+    public function test_resolution_reauthorizes_and_requires_a_current_open_period(): void
+    {
+        $assigned = $this->user('Supervisor');
+        $foreign = $this->user('Supervisor');
+        [$service, $period] = $this->context();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($assigned)->for($service, 'service')->create([
+            'start_date' => '2026-12-01', 'end_date' => '2026-12-31',
+        ]);
+        $finding = $this->capture($assigned, $service, $period, []);
+        $this->assertNull($finding->resolved_at);
+
+        try {
+            app(MaintenanceFindingCapture::class)->resolve($foreign, $service->id, $finding->id);
+            $this->fail('Un Supervisor ajeno no debe atender el hallazgo.');
+        } catch (AuthorizationException) {
+            $this->assertNull($finding->fresh()->resolved_at);
+        }
+
+        $period->update(['status' => MaintenancePeriodStatus::Closed]);
+        $this->expectValidation('finding', fn (): MaintenanceFinding => app(MaintenanceFindingCapture::class)->resolve($assigned, $service->id, $finding->id));
+        $this->assertNull($finding->fresh()->resolved_by);
+    }
+
+    public function test_administrator_and_manager_can_resolve_but_cannot_use_a_foreign_service_context(): void
+    {
+        foreach (['Administrador', 'Jefe de supervisores'] as $role) {
+            $actor = $this->user($role);
+            [$service, $period] = $this->context();
+            [$otherService] = $this->context();
+            $finding = $this->capture($actor, $service, $period, []);
+
+            try {
+                app(MaintenanceFindingCapture::class)->resolve($actor, $otherService->id, $finding->id);
+                $this->fail('Un hallazgo no debe atenderse desde otro Servicio.');
+            } catch (ModelNotFoundException) {
+                $this->assertNull($finding->fresh()->resolved_at);
+            }
+
+            $resolved = app(MaintenanceFindingCapture::class)->resolve($actor, $service->id, $finding->id);
+            $this->assertSame($actor->id, $resolved->resolved_by);
+            $this->assertSame($period->id, $resolved->maintenance_period_id);
+        }
     }
 
     /** @return array{MaintenanceService, MaintenancePeriod} */

@@ -3090,3 +3090,28 @@ Esa evidencia no se volvió a consultar durante esta ejecución. La aprobación
 formal de Periodos y su integración con la materialización definitiva permanecen
 pendientes. No se ejecutaron migraciones ni seeders sobre MariaDB operativa y no
 se modificaron datos operativos.
+
+## MV-079 — seguimiento de hallazgos — 2026-12-28
+
+La captura, consulta por Servicio y evidencias privadas opcionales existentes se
+conservan. Se añade la acción «Marcar atendido», disponible para usuarios autorizados
+con el permiso de captura existente, Servicio operable, asignación vigente para
+Supervisor y Periodo actual abierto. Conserva detección, Periodo original,
+descripción y evidencias; guarda el instante y usuario de atención. La pestaña
+permite filtrar atendidos y hallazgos sin atención registrada, incluidos los
+detectados en Periodos anteriores, sin duplicar registros.
+
+La migración aditiva `2026_12_28_000001_add_resolution_to_maintenance_findings_table`
+añade `resolved_at` y `resolved_by` opcionales; no se ha aplicado en MariaDB
+operativa. Los hallazgos anteriores sin atención registrada no prueban su estado
+histórico real. Para MV-080, la identificación de atenciones por Periodo exige
+cruzar su fecha con los límites de los Periodos; no existe una FK al corte de
+atención ni datos de atención anteriores a MV-079. No se implementó reporte,
+aprobación de Periodos ni reapertura. La reversión de la migración eliminaría
+los datos de atención capturados.
+
+Pruebas dirigidas SQLite en memoria: 38 aprobadas, 217 aserciones. Suite completa:
+763 pruebas, 743 aprobadas, 20 omitidas, 0 fallidas y 4,489 aserciones (código 0).
+Las 20 omisiones requieren MariaDB aislada; queda pendiente la validación manual
+de la acción y filtros en ambos paneles. No se ejecutaron migraciones ni seeders
+operativos, ni se modificaron datos reales.
