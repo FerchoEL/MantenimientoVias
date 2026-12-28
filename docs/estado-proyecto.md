@@ -3067,3 +3067,26 @@ socket autorizado; las garantías de bloqueo concurrente permanecen pendientes.
 No se ejecutaron migraciones, seeders ni pruebas destructivas en MariaDB
 operativa. No hubo cambios de permisos, esquema, snapshots ni registros
 operativos.
+
+## MV-078 — circuito completo de inventario — 2026-12-28
+
+Se verificó con las pruebas existentes el levantamiento y materialización
+inicial, entradas N/R, salidas, recobros asociados a actividades, ajustes,
+consulta autorizada, cálculo y continuidad entre Periodos. Se cubren saldos no
+negativos, precisión decimal e inmutabilidad del histórico y los snapshots.
+No se detectaron defectos productivos durante la validación.
+
+Pruebas dirigidas: 214 aprobadas, 1,297 aserciones. Suite completa: 759 pruebas,
+739 aprobadas, 20 omitidas, ninguna fallida y 4,453 aserciones (código 0).
+Se utilizó `testing` con SQLite `:memory:`; `DatabaseTestCase` comprobó la
+conexión efectiva y claves foráneas antes de preparar el esquema. Los seeders
+necesarios se ejecutaron únicamente en ese entorno temporal. Las 20 pruebas
+MariaDB/InnoDB quedaron omitidas y la concurrencia real sigue pendiente de
+validación en una instancia aislada.
+
+Como evidencia manual previamente verificada e informada por el responsable,
+el Servicio 4, Periodo 6, presenta 18 movimientos y siete saldos conciliados.
+Esa evidencia no se volvió a consultar durante esta ejecución. La aprobación
+formal de Periodos y su integración con la materialización definitiva permanecen
+pendientes. No se ejecutaron migraciones ni seeders sobre MariaDB operativa y no
+se modificaron datos operativos.
