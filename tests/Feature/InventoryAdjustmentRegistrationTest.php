@@ -6,6 +6,8 @@ use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService as A
 use App\Filament\Resources\MaintenanceServices\RelationManagers\InventoryAdjustmentsRelationManager;
 use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\InventoryAdjustmentRegistration;
+use App\InventoryEntryRegistration;
+use App\InventoryExitRegistration;
 use App\InventoryInitialMaterialization;
 use App\InventoryLiftingCapture;
 use App\InventoryLiftingReview;
@@ -15,6 +17,7 @@ use App\MaintenanceServiceStatus;
 use App\MaterialType;
 use App\Models\Client;
 use App\Models\InventoryMovement;
+use App\Models\MaintenanceActivity;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
@@ -23,6 +26,7 @@ use App\Models\Plant;
 use App\Models\PlantMaterial;
 use App\Models\ServiceMaterialBalance;
 use App\Models\User;
+use Brick\Math\BigDecimal;
 use Database\Seeders\RolePermissionSeeder;
 use Filament\Actions\Testing\TestAction;
 use Filament\Facades\Filament;
@@ -87,6 +91,60 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
         $this->assertNotSame($first->getKey(), $second->getKey());
         $this->assertSame('12.000', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
         $this->assertSame(3, $service->inventoryMovements()->count());
+    }
+
+    public function test_later_adjustment_preserves_historical_entry_exit_and_recovery_movements(): void
+    {
+        $material = Material::factory()->create(['code' => 'KP-HISTORY-N', 'type' => MaterialType::Nuevo]);
+        $recoveryMaterial = Material::factory()->create(['code' => 'KP-HISTORY-R', 'type' => MaterialType::Recobro]);
+        [$service, , , $reviewer, $period] = $this->materializedService('10.000', $material, [[$recoveryMaterial, '5.000']]);
+        $entry = app(InventoryEntryRegistration::class)->register($reviewer, $service->getKey(), $material->getKey(), '2.500', '2026-12-12', 'Entrada histórica.');
+        $activity = MaintenanceActivity::factory()->for($service, 'service')->create();
+        $exit = app(InventoryExitRegistration::class)->register($reviewer, $service->getKey(), $activity->getKey(), $material->getKey(), '1.250', '2026-12-12', 'Salida histórica.');
+        $recovery = app(InventoryEntryRegistration::class)->register($reviewer, $service->getKey(), $recoveryMaterial->getKey(), '0.750', '2026-12-12', 'Recobro histórico.', $activity->getKey());
+        $history = collect([$entry, $exit, $recovery])->mapWithKeys(fn (InventoryMovement $movement): array => [
+            $movement->getKey() => collect([
+                'service_material_balance_id',
+                'maintenance_period_id',
+                'maintenance_activity_id',
+                'type',
+                'quantity',
+                'balance_before',
+                'balance_after',
+                'occurred_at',
+                'performed_by',
+                'reason',
+            ])->mapWithKeys(function (string $attribute) use ($movement): array {
+                $value = $movement->getRawOriginal($attribute);
+
+                if (in_array($attribute, ['quantity', 'balance_before', 'balance_after'], true)) {
+                    $value = BigDecimal::of((string) $value)->toScale(3)->__toString();
+                }
+
+                return [$attribute => $value];
+            })->all(),
+        ]);
+
+        $adjustment = $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.125');
+
+        foreach ($history as $movementId => $expectedAttributes) {
+            $movement = InventoryMovement::query()->findOrFail($movementId);
+            $actualAttributes = collect(array_keys($expectedAttributes))->mapWithKeys(function (string $attribute) use ($movement): array {
+                $value = $movement->getRawOriginal($attribute);
+
+                if (in_array($attribute, ['quantity', 'balance_before', 'balance_after'], true)) {
+                    $value = BigDecimal::of((string) $value)->toScale(3)->__toString();
+                }
+
+                return [$attribute => $value];
+            })->all();
+
+            $this->assertSame($expectedAttributes, $actualAttributes);
+        }
+        $this->assertSame(InventoryMovementType::AdjustmentIn, $adjustment->type);
+        $this->assertSame($period->getKey(), $adjustment->maintenance_period_id);
+        $this->assertSame('12.375', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
+        $this->assertSame('5.750', $service->serviceMaterialBalances()->where('material_id', $recoveryMaterial->getKey())->value('quantity'));
     }
 
     public function test_insufficient_adjustment_out_is_rejected_without_writes(): void

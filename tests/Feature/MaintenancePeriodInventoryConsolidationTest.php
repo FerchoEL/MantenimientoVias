@@ -123,6 +123,34 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
         $line->update(['final_quantity' => '99.000']);
     }
 
+    public function test_materialized_snapshot_and_lines_reject_update_and_delete(): void
+    {
+        $material = Material::factory()->create(['code' => 'KP-IMMUTABLE-SNAPSHOT']);
+        [$service, $period, $manager] = $this->serviceWithAppliedInitial([[$material, '4.125']]);
+        $period->update(['status' => MaintenancePeriodStatus::Approved, 'approved_at' => now()]);
+        $snapshot = app(MaintenancePeriodInventoryConsolidation::class)->materialize($manager, $period->getKey());
+        $line = $snapshot->lines()->sole();
+        $originalMaterializedAt = $snapshot->materialized_at->toDateTimeString();
+        $originalFinalQuantity = $line->final_quantity;
+
+        foreach ([
+            fn () => $snapshot->update(['materialized_at' => now()->addSecond()]),
+            fn () => $snapshot->delete(),
+            fn () => $line->delete(),
+        ] as $operation) {
+            try {
+                $operation();
+                $this->fail('El snapshot o sus líneas no deben poder modificarse ni eliminarse.');
+            } catch (ValidationException) {
+                $this->assertModelExists($snapshot);
+                $this->assertModelExists($line);
+            }
+        }
+
+        $this->assertSame($originalMaterializedAt, $snapshot->fresh()->materialized_at->toDateTimeString());
+        $this->assertSame($originalFinalQuantity, $line->fresh()->final_quantity);
+    }
+
     public function test_second_period_uses_previous_snapshot_and_does_not_create_continuity_movements(): void
     {
         $material = Material::factory()->create(['code' => 'KP-CONTINUITY']);

@@ -3040,3 +3040,30 @@ aprobadas y 747 aserciones; suite completa: 757 pruebas, 737 aprobadas y 20
 omitidas, 4,438 aserciones, código 0. Pint y `git diff --check` aprobaron. Las
 20 omisiones corresponden a pruebas MariaDB que requieren socket aislado. Falta
 revisión visual manual en navegador.
+
+## MV-077 — verificación de histórico y ajustes — 2026-12-22
+
+Verificación acotada: MV-076 está registrada en Git (`ef67324`). Los flujos
+ordinarios crean movimientos mediante servicios de dominio; no se encontraron
+rutas de escritura, acciones Filament de edición/eliminación ni escrituras
+masivas a `inventory_movements`. El modelo rechaza actualizar o borrar un
+movimiento por Eloquent. Esto protege los flujos de aplicación revisados, no
+impide cambios mediante SQL directo, query builder o credenciales de base de
+datos con permisos de escritura.
+
+Los ajustes positivos/negativos usan `BigDecimal`, motivo obligatorio, Periodo
+abierto y autorización de Administrador/Jefe; se agregan como movimiento nuevo,
+actualizando atómicamente el saldo del Servicio/Material. Los modelos de snapshot
+y línea rechazan actualización/eliminación Eloquent y la materialización devuelve
+el snapshot existente; no recalcula cortes ni toca saldos o movimientos. Se
+añadieron pruebas para conservar entradas, salidas y recobros históricos después
+de un ajuste y para rechazar mutaciones/eliminación de cabecera y líneas del
+snapshot. Sin defecto productivo demostrado; no cambió código de aplicación.
+
+Pruebas dirigidas SQLite `:memory:`: 101 aprobadas, 682 aserciones. Suite
+completa: 759 pruebas, 739 aprobadas, 20 omitidas, 0 fallidas, 4,453 aserciones
+(código 0). Las 20 omisiones requieren una instancia MariaDB/InnoDB aislada y
+socket autorizado; las garantías de bloqueo concurrente permanecen pendientes.
+No se ejecutaron migraciones, seeders ni pruebas destructivas en MariaDB
+operativa. No hubo cambios de permisos, esquema, snapshots ni registros
+operativos.
