@@ -93,6 +93,35 @@ class MaintenancePeriodLifecycle
         });
     }
 
+    public function submit(User $actor, int $serviceId, int $periodId): MaintenancePeriod
+    {
+        return $this->transaction(function () use ($actor, $serviceId, $periodId): MaintenancePeriod {
+            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
+            $period = $service->periods()->lockForUpdate()->findOrFail($periodId);
+            $actor = User::query()->findOrFail($actor->getKey());
+            Gate::forUser($actor)->authorize('submit', [$period, $service]);
+
+            if ($period->status !== MaintenancePeriodStatus::Open || $period->submitted_at !== null || $period->submitted_by !== null) {
+                throw ValidationException::withMessages(['period' => 'Solo se puede enviar a revisión un Periodo abierto que no haya sido enviado.']);
+            }
+
+            if ($service->report_frequency === ReportFrequency::None) {
+                throw ValidationException::withMessages(['period' => 'Los Servicios sin reporte no se envían a revisión periódica.']);
+            }
+
+            if ($period->end_date->toDateString() > CarbonImmutable::now(config('app.timezone'))->toDateString()) {
+                throw ValidationException::withMessages(['period' => 'El Periodo solo puede enviarse a partir de su fecha final.']);
+            }
+
+            $period->status = MaintenancePeriodStatus::Submitted;
+            $period->submitted_by = $actor->id;
+            $period->submitted_at = now(config('app.timezone'));
+            $period->save();
+
+            return $period;
+        });
+    }
+
     public function close(User $actor, int $periodId): MaintenancePeriod
     {
         $serviceId = MaintenancePeriod::query()->findOrFail($periodId)->maintenance_service_id;

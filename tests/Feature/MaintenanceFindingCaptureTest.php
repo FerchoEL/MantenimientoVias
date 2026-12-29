@@ -100,6 +100,10 @@ class MaintenanceFindingCaptureTest extends DatabaseTestCase
         ]);
         [, $foreignPeriod] = $this->context();
 
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        $this->expectValidation('maintenance_period_id', fn (): MaintenanceFinding => $this->capture($administrator, $service, $period, ['description' => 'Enviado.']));
+        $period->update(['status' => MaintenancePeriodStatus::Open]);
+
         $this->expectValidation('maintenance_period_id', fn (): MaintenanceFinding => $this->capture($administrator, $service, $closed, ['description' => 'Cerrado.', 'detected_at' => '2026-12-09']));
         $this->expectValidation('maintenance_period_id', fn (): MaintenanceFinding => app(MaintenanceFindingCapture::class)->create($administrator, $service->id, [
             'maintenance_period_id' => $foreignPeriod->id,
@@ -224,7 +228,7 @@ class MaintenanceFindingCaptureTest extends DatabaseTestCase
         ]);
         $finding = $this->capture($supervisor, $service, $period, ['description' => 'Riel desgastado.']);
         $originalCreatedAt = $finding->created_at->toDateTimeString();
-        $period->update(['status' => MaintenancePeriodStatus::Closed]);
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
         $nextPeriod = MaintenancePeriod::factory()->for($service, 'service')->create([
             'start_date' => '2026-12-16', 'end_date' => '2026-12-30', 'status' => MaintenancePeriodStatus::Open,
         ]);

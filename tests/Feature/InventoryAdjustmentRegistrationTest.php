@@ -272,6 +272,8 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
 
         $this->expectValidationField('effective_date', fn () => $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000', '2026-12-17'));
 
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        $this->expectValidationField('effective_date', fn () => $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000'));
         $period->status = MaintenancePeriodStatus::Closed;
         $period->closed_at = now();
         $period->save();

@@ -141,9 +141,9 @@ class MaintenanceFindingEvidenceUpload
 
     private function assertFindingCanReceiveEvidence(User $actor, MaintenanceService $service, MaintenanceFinding $finding): void
     {
-        $period = $finding->period()->firstOrFail();
+        $period = $finding->period()->lockForUpdate()->firstOrFail();
         if ($period->maintenance_service_id !== $service->id || $period->status !== MaintenancePeriodStatus::Open) {
-            throw ValidationException::withMessages(['photos' => 'No se pueden agregar fotografías a un hallazgo de un periodo cerrado.']);
+            throw ValidationException::withMessages(['photos' => 'El Periodo del hallazgo no admite nuevas fotografías.']);
         }
         if ($actor->hasRole('Supervisor', 'web') && ! $service->supervisorAssignments()->where('user_id', $actor->id)->where('active', true)
             ->whereDate('start_date', '<=', $finding->detected_at)->where(fn (Builder $query): Builder => $query->whereNull('end_date')->orWhereDate('end_date', '>=', $finding->detected_at))->exists()) {

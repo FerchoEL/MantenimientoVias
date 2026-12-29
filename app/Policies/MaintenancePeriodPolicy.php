@@ -17,4 +17,10 @@ class MaintenancePeriodPolicy
     {
         return $period->maintenance_service_id === $service->id && $this->create($user, $service);
     }
+
+    public function submit(User $user, MaintenancePeriod $period, MaintenanceService $service): bool
+    {
+        return $period->maintenance_service_id === $service->id
+            && $user->can('operate', [$service, 'maintenance.report.submit']);
+    }
 }

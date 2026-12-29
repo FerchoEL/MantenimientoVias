@@ -3151,3 +3151,29 @@ un Periodo aprobado no regresa a captura ordinaria. Para Servicios `none` no se
 exige PDF ni revisión editorial periódica; su cierre operativo e integración con
 snapshot siguen pendientes. La fuente institucional del PDF debe contrastarse
 antes de implementar su plantilla.
+
+## MV-081 — envío del Periodo a revisión — 2026-12-28
+
+Se implementó `open → submitted` desde el detalle del Servicio en ambos paneles,
+con reautorización por Servicio y permiso existente, actor y fecha. El envío no
+aprueba ni materializa el corte. Las capturas posteriores verifican el Periodo
+abierto; se corrigió el bloqueo concurrente al crear hallazgos y consultar su
+Periodo para agregar evidencias. La atención posterior de hallazgos sigue
+utilizando un Periodo abierto de atención. El cierre operativo de Servicios
+`none`, la revisión y la aprobación con materialización siguen pendientes.
+
+El envío no está disponible para Servicios `none` y sólo se permite desde el
+día final del Periodo, según la zona horaria configurada; los cortes se muestran
+como lista con fechas y estados en el detalle del Servicio.
+
+La migración aditiva `2026_12_28_000001_add_submitted_by_to_maintenance_periods_table`
+añade una referencia nullable al usuario que envió el corte; no se aplicó en
+MariaDB operativa ni reconstruye actores históricos. Su reversión elimina ese
+dato. Se requiere aplicarla por separado en el despliegue autorizado antes de
+utilizar la funcionalidad.
+
+Suite SQLite en memoria tras los ajustes: 774 pruebas, 752 aprobadas, 22 omitidas,
+0 fallidas, 4,549 aserciones y código 0. Las omisiones requieren MariaDB aislada; entre ellas
+están las dos nuevas pruebas de concurrencia de envío y captura. Quedan pendientes
+esa validación InnoDB y la prueba manual en ambos paneles. No se ejecutaron
+migraciones ni seeders operativos y no se modificaron datos reales.

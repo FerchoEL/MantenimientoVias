@@ -511,3 +511,14 @@ no demuestra que una escritura concurrente quede fuera del corte enviado. La
 atención posterior de un hallazgo conserva su Periodo original y debe evaluarse
 por el Periodo operativo de atención, no bloquearse simplemente por el estado del
 Periodo de detección. Ninguna de estas adaptaciones se implementa en MV-080.
+
+### MV-081 — envío del Periodo
+
+La acción del detalle del Servicio utiliza `MaintenancePeriodLifecycle::submit`:
+bloquea Servicio y Periodo, reautoriza el permiso existente y registra actor e
+instante al pasar de `open` a `submitted`. Las escrituras ordinarias comprueban
+el Periodo abierto bajo el bloqueo del Servicio; la atención posterior de un
+hallazgo utiliza el Periodo abierto de atención. Enviar no materializa inventario
+ni aprueba el corte. MV-082 conserva pendiente la integración de aprobación y
+materialización definitiva. La garantía de espera entre transacciones requiere
+validación adicional en InnoDB aislado.

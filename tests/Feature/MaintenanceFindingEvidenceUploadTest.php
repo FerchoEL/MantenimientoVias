@@ -78,6 +78,8 @@ class MaintenanceFindingEvidenceUploadTest extends DatabaseTestCase
         $this->expectValidation('photos', fn (): mixed => app(MaintenanceFindingEvidenceUpload::class)->upload($actor, $service->id, $finding->id, [
             UploadedFile::fake()->image('dos.jpg'), UploadedFile::fake()->image('tres.jpg'),
         ]));
+        $finding->period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        $this->expectValidation('photos', fn (): mixed => app(MaintenanceFindingEvidenceUpload::class)->upload($actor, $service->id, $finding->id, [UploadedFile::fake()->image('enviada.jpg')]));
         $finding->period->update(['status' => MaintenancePeriodStatus::Closed]);
         $this->expectValidation('photos', fn (): mixed => app(MaintenanceFindingEvidenceUpload::class)->upload($actor, $service->id, $finding->id, [UploadedFile::fake()->image('cerrada.jpg')]));
         $this->assertSame(1, $finding->evidences()->count());

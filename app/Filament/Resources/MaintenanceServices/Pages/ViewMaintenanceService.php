@@ -20,6 +20,7 @@ class ViewMaintenanceService extends ViewRecord
             MaintenanceServiceResource::workProgramSamplePdfAction(),
             MaintenanceServiceResource::workProgramHistoryPdfAction(),
             MaintenanceServiceResource::inventoryLiftingReviewAction(),
+            MaintenanceServiceResource::submitPeriodAction(),
             EditAction::make(),
         ];
     }

@@ -284,6 +284,8 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
     public function test_entry_is_rejected_for_a_closed_period_or_a_service_that_no_longer_accepts_operations(): void
     {
         [$service, $material, $supervisor, , $period] = $this->materializedService('3.000');
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        $this->expectValidationField('effective_date', fn () => app(InventoryEntryRegistration::class)->register($supervisor, $service->getKey(), $material->getKey(), '1.000', '2026-12-12'));
         $period->status = MaintenancePeriodStatus::Closed;
         $period->closed_at = now();
         $period->save();

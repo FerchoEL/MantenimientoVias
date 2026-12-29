@@ -252,6 +252,8 @@ class MaintenanceActivityEvidenceUploadTest extends DatabaseTestCase
         [$service, $activity, $progress] = $this->scenario(['status' => 'completed']);
 
         app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('complete.jpg')]);
+        $progress->period->forceFill(['status' => MaintenancePeriodStatus::Submitted])->save();
+        $this->expectValidation('maintenance_activity_progress_id', fn (): Collection => app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('submitted.jpg')]));
         $progress->period->forceFill(['status' => MaintenancePeriodStatus::Closed])->save();
 
         $this->expectValidation('maintenance_activity_progress_id', fn (): Collection => app(MaintenanceActivityEvidenceUpload::class)->upload($actor, $service->id, $activity->id, $progress->id, [UploadedFile::fake()->image('closed.jpg')]));

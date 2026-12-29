@@ -1802,3 +1802,11 @@ la integración aprobatoria con el snapshot debe concretarse al desarrollar ese
 flujo, sin adelantarla aquí.
 Los permisos `maintenance.report.*` ya figuran en el seeder: falta conectarlos
 a Policies y confirmar la matriz del flujo, sin conceder permisos en este diseño.
+
+## MV-081 — condiciones para enviar el Periodo — 2026-12-28
+
+Referencia: ajustes posteriores a auditoría solicitados por el responsable del
+proyecto. Los Servicios con frecuencia `none` no utilizan el envío editorial;
+su cierre operativo sigue pendiente. Para las demás frecuencias, un Periodo
+abierto puede enviarse desde su fecha final inclusive, según la zona horaria
+configurada. No cambian la captura, el inventario ni las demás transiciones.

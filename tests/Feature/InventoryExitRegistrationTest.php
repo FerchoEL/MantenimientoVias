@@ -285,6 +285,8 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
 
         [$openService, $openMaterial, $openSupervisor, , $period] = $this->materializedService('5.000');
         $openActivity = $this->activity($openService, $openSupervisor);
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        $this->expectValidationField('effective_date', fn () => $this->register($openSupervisor, $openService, $openActivity, $openMaterial, '1.000'));
         $period->forceFill(['status' => MaintenancePeriodStatus::Closed, 'closed_at' => now()])->save();
 
         $this->expectValidationField('effective_date', fn () => $this->register($openSupervisor, $openService, $openActivity, $openMaterial, '1.000'));

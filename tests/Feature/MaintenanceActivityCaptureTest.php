@@ -474,6 +474,31 @@ class MaintenanceActivityCaptureTest extends DatabaseTestCase
         ]);
     }
 
+    public function test_submitted_period_rejects_activity_and_progress_without_affecting_later_period(): void
+    {
+        $actor = $this->actor();
+        $service = $this->service();
+        $item = $this->item($service);
+        $activity = $this->create($actor, $service, $item, 'in_progress');
+        $period = $service->periods()->sole();
+        $period->update(['status' => MaintenancePeriodStatus::Submitted]);
+        try {
+            $this->create($actor, $service, $item);
+            $this->fail('Submitted period allowed a new activity.');
+        } catch (ValidationException) {
+            $this->assertSame(1, $service->activities()->count());
+        }
+        try {
+            app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $activity->id, ['execution_date' => '2026-11-06', 'quantity' => '1.00']);
+            $this->fail('Submitted period allowed a new progress.');
+        } catch (ValidationException) {
+            $this->assertSame(1, $activity->progresses()->count());
+        }
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-01', 'end_date' => '2026-12-31', 'status' => MaintenancePeriodStatus::Open]);
+        app(MaintenanceActivityCapture::class)->addProgress($actor, $service->id, $activity->id, ['execution_date' => '2026-12-01', 'quantity' => '1.00']);
+        $this->assertSame(2, $activity->progresses()->count());
+    }
+
     public function test_draft_program_is_rejected(): void
     {
         $actor = $this->actor();

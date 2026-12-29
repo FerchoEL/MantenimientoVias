@@ -102,6 +102,35 @@ class MaintenancePeriodConcurrencyTest extends MariaDbTestCase
         $this->assertSame($closed->closed_at->toDateTimeString(), $period->fresh()->closed_at->toDateTimeString());
     }
 
+    public function test_waiting_finding_cannot_commit_after_period_is_submitted(): void
+    {
+        [$actor, $service] = $this->scenario();
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        DB::beginTransaction();
+        app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+        $worker = $this->worker('finding', $actor, $service->id, (string) $period->id);
+        $this->assertWaiting($worker);
+        DB::commit();
+        $this->assertResult($worker, 'validation');
+        $this->assertSame(MaintenancePeriodStatus::Submitted, $period->fresh()->status);
+        $this->assertSame(0, $service->findings()->count());
+    }
+
+    public function test_waiting_second_submission_is_rejected(): void
+    {
+        [$actor, $service] = $this->scenario();
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        DB::statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+        DB::beginTransaction();
+        app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+        $worker = $this->worker('submit', $actor, $service->id, (string) $period->id);
+        $this->assertWaiting($worker);
+        DB::commit();
+        $this->assertResult($worker, 'validation');
+        $this->assertSame($actor->id, $period->fresh()->submitted_by);
+    }
+
     public function test_stale_model_update_waits_and_cannot_overwrite_concurrent_closure(): void
     {
         [$actor, $service] = $this->scenario();
@@ -160,6 +189,10 @@ try {
     $actor = App\Models\User::findOrFail((int) $argv[3]);
     if ($argv[2] === 'edit') {
         App\Models\MaintenancePeriod::findOrFail((int) $argv[4])->update(['end_date' => '2026-12-01']);
+    } elseif ($argv[2] === 'submit') {
+        app(App\MaintenancePeriodLifecycle::class)->submit($actor, (int) $argv[4], (int) $argv[5]);
+    } elseif ($argv[2] === 'finding') {
+        app(App\MaintenanceFindingCapture::class)->create($actor, (int) $argv[4], ['maintenance_period_id' => (int) $argv[5], 'detected_at' => '2026-11-05', 'description' => 'Prueba concurrente']);
     } else {
         app(App\MaintenancePeriodLifecycle::class)->{$argv[2]}($actor, (int) $argv[4], ['start_date' => $argv[5], 'end_date' => $argv[6]]);
     }

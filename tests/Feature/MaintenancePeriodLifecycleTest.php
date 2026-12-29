@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\MaintenancePeriodLifecycle;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
@@ -13,16 +15,167 @@ use App\Models\User;
 use App\ReportFrequency;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
+use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\DatabaseTestCase;
 
 class MaintenancePeriodLifecycleTest extends DatabaseTestCase
 {
+    public function test_none_service_cannot_submit_and_the_action_is_hidden_without_changing_the_period(): void
+    {
+        $actor = $this->manager('Supervisor');
+        $service = $this->service(['report_frequency' => ReportFrequency::None]);
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create(['start_date' => now()->subDay(), 'end_date' => null]);
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        $original = $period->fresh()->getAttributes();
+
+        $this->assertRejected(fn () => app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id), 'period');
+        $this->assertSame($original, $period->fresh()->getAttributes());
+
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])->assertActionHidden('submitPeriod');
+    }
+
+    public function test_submission_uses_the_configured_local_date_and_allows_the_final_day(): void
+    {
+        config(['app.timezone' => 'America/Los_Angeles']);
+        $this->travelTo(CarbonImmutable::parse('2026-12-28 07:59:00', 'UTC'));
+        $actor = $this->manager();
+        $service = $this->service();
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create(['end_date' => '2026-12-28']);
+        $original = $period->fresh()->getAttributes();
+
+        $this->assertRejected(fn () => app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id), 'period');
+        $this->assertSame($original, $period->fresh()->getAttributes());
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])->assertActionHidden('submitPeriod');
+
+        $this->travelTo(CarbonImmutable::parse('2026-12-28 08:00:00', 'UTC'));
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])->assertActionVisible('submitPeriod');
+        $submitted = app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+        $this->assertSame(MaintenancePeriodStatus::Submitted, $submitted->status);
+        $this->assertSame('2026-12-28', $submitted->submitted_at->toDateString());
+    }
+
+    public function test_service_page_displays_the_dates_and_status_of_each_period(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service();
+        MaintenancePeriod::factory()->for($service, 'service')->create();
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-12', 'end_date' => '2026-11-18', 'status' => MaintenancePeriodStatus::Submitted]);
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+            ->assertSee('05/11/2026')
+            ->assertSee('11/11/2026')
+            ->assertSee('Abierto')
+            ->assertSee('12/11/2026')
+            ->assertSee('18/11/2026')
+            ->assertSee('En revisión');
+    }
+
+    public function test_assigned_supervisor_submits_once_without_materializing_inventory(): void
+    {
+        $actor = $this->manager('Supervisor');
+        $service = $this->service();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create(['start_date' => now()->subDay(), 'end_date' => null]);
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        $original = $period->getAttributes();
+
+        $submitted = app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id)->refresh();
+        $this->assertSame(MaintenancePeriodStatus::Submitted, $submitted->status);
+        $this->assertSame($actor->id, $submitted->submitted_by);
+        $this->assertNotNull($submitted->submitted_at);
+        foreach (['maintenance_service_id', 'created_by', 'start_date', 'end_date', 'approved_at', 'closed_at'] as $field) {
+            $this->assertSame($original[$field], $submitted->getAttributes()[$field]);
+        }
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertRejected(fn () => app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id), 'period');
+        $this->assertSame($submitted->submitted_at->toDateTimeString(), $period->fresh()->submitted_at->toDateTimeString());
+    }
+
+    public function test_submission_rechecks_authorization_and_rejects_foreign_period(): void
+    {
+        $actor = $this->manager('Supervisor');
+        $service = $this->service();
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        try {
+            app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+            $this->fail('A supervisor without an assignment was authorized.');
+        } catch (AuthorizationException) {
+            $this->assertSame(MaintenancePeriodStatus::Open, $period->fresh()->status);
+        }
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create(['start_date' => now()->subDay(), 'end_date' => null]);
+        $foreign = MaintenancePeriod::factory()->for($this->service(), 'service')->create();
+        try {
+            app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $foreign->id);
+            $this->fail('A foreign period was accepted.');
+        } catch (ModelNotFoundException) {
+            $this->assertSame(MaintenancePeriodStatus::Open, $foreign->fresh()->status);
+        }
+        $actor->removeRole('Supervisor');
+        $this->expectException(AuthorizationException::class);
+        app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+    }
+
+    public function test_submission_rejects_approved_and_closed_periods_and_rolls_back_on_failure(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service();
+        foreach ([MaintenancePeriodStatus::Approved, MaintenancePeriodStatus::Closed] as $status) {
+            $period = MaintenancePeriod::factory()->for($service, 'service')->create(['status' => $status]);
+            $this->assertRejected(fn () => app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id), 'period');
+        }
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        Event::listen('eloquent.updated: '.MaintenancePeriod::class, fn () => throw new RuntimeException('Test rollback'));
+        try {
+            app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+            $this->fail('The simulated failure did not occur.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('Test rollback', $exception->getMessage());
+        }
+        $this->assertSame(MaintenancePeriodStatus::Open, $period->fresh()->status);
+        $this->assertNull($period->fresh()->submitted_at);
+        $this->assertNull($period->fresh()->submitted_by);
+    }
+
+    public function test_supervisor_submits_from_the_existing_service_page(): void
+    {
+        $actor = $this->manager('Supervisor');
+        $service = $this->service();
+        MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create(['start_date' => now()->subDay(), 'end_date' => null]);
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
+            ->assertActionVisible('submitPeriod')
+            ->callAction('submitPeriod', ['period_id' => $period->id])
+            ->assertHasNoActionErrors()
+            ->assertSee('En revisión');
+        $this->assertSame(MaintenancePeriodStatus::Submitted, $period->fresh()->status);
+    }
+
+    public function test_admin_and_chief_can_submit_with_existing_permissions(): void
+    {
+        foreach (['Administrador', 'Jefe de supervisores'] as $role) {
+            $actor = $this->manager($role);
+            $service = $this->service();
+            $period = MaintenancePeriod::factory()->for($service, 'service')->create();
+            app(MaintenancePeriodLifecycle::class)->submit($actor, $service->id, $period->id);
+            $this->assertSame($actor->id, $period->fresh()->submitted_by);
+        }
+    }
+
     private function manager(string $role = 'Administrador'): User
     {
         $this->seed(RolePermissionSeeder::class);

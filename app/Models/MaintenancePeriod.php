@@ -15,7 +15,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
-#[Fillable(['maintenance_service_id', 'start_date', 'end_date', 'status', 'created_by', 'submitted_at', 'approved_at', 'closed_at'])]
+#[Fillable(['maintenance_service_id', 'start_date', 'end_date', 'status', 'created_by', 'submitted_by', 'submitted_at', 'approved_at', 'closed_at'])]
 class MaintenancePeriod extends Model
 {
     /** @use HasFactory<MaintenancePeriodFactory> */
@@ -30,6 +30,7 @@ class MaintenancePeriod extends Model
                 'end_date' => ['required', 'date', 'after_or_equal:start_date'],
                 'status' => ['required', Rule::enum(MaintenancePeriodStatus::class)],
                 'created_by' => ['required', 'integer', 'exists:users,id'],
+                'submitted_by' => ['nullable', 'integer', 'exists:users,id'],
                 'submitted_at' => ['nullable', 'date'],
                 'approved_at' => ['nullable', 'date'],
                 'closed_at' => ['nullable', 'date'],
@@ -72,6 +73,11 @@ class MaintenancePeriod extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function submitter(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'submitted_by');
     }
 
     public function activityProgresses(): HasMany

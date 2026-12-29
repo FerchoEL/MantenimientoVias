@@ -61,9 +61,8 @@ No autoriza implementar módulos. Consultar [PLANS.md](../../PLANS.md) para alca
 - Esteban/Admin crean y habilitan materiales; Supervisor mueve existentes autorizados.
 - Transacciones y bloqueo de saldo ante concurrencia; no negativos por defecto.
   Movimientos trazables y ajustes auditados; no ocultar correcciones.
-- El snapshot único de inventario por Periodo y su consumo por el Reporte 1:1
-  son propuesta técnica pendiente de aprobación; no duplicar snapshots ni usar
-  una relación de Planta como saldo.
+- El snapshot único de inventario por Periodo y su consumo por el reporte lógico
+  1:1 están aprobados; no duplicar snapshots ni usar una relación de Planta como saldo.
 
 ## Evidencias, hallazgos y reportes
 
@@ -80,8 +79,10 @@ No autoriza implementar módulos. Consultar [PLANS.md](../../PLANS.md) para alca
 - Los avances están asociados a Periodo y una actividad lógica puede atravesar
   varios Periodos. Una selección del Reporte debe identificar explícitamente los
   avances del Periodo exacto; nunca incluir toda la historia de la actividad por
-  seleccionar su identidad. El diseño relacional y el flujo de aprobación siguen
-  pendientes de confirmación; ver decisiones técnicas.
+  seleccionar su identidad. El diseño aprobado prevé selecciones JSON ordenadas,
+  `maintenance_reports` como cabecera documental futura y el Periodo como fuente
+  única de aprobación; sin reapertura ordinaria tras aprobar. Los Servicios `none`
+  tienen tratamiento especial sin revisión editorial periódica; ver decisiones técnicas.
 - Folio único por corte, estable durante correcciones. PDF aprobado persistente,
   descargable e inmutable frente a movimientos posteriores.
 

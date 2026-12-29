@@ -21,11 +21,14 @@ use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
 use App\InventoryEntryRegistration;
 use App\InventoryExitRegistration;
 use App\InventoryLiftingReview;
+use App\MaintenancePeriodLifecycle;
+use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceActivity;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\ServiceMaterialBalance;
+use App\ReportFrequency;
 use BackedEnum;
 use Filament\Actions\Action;
 use Filament\Forms\Components\DatePicker;
@@ -84,6 +87,14 @@ class MaintenanceServiceResource extends Resource
             TextEntry::make('end_date')->label('Fecha final')->date('d/m/Y')->placeholder('Sin fecha final'),
             TextEntry::make('report_frequency')->label('Periodicidad'),
             TextEntry::make('status')->label('Estado')->badge(),
+            TextEntry::make('period_review_status')->label('Periodos')->bulleted()->placeholder('Sin periodos')->columnSpanFull()->state(fn (MaintenanceService $record): array => $record->periods()
+                ->orderBy('start_date')->get()->map(fn ($period): string => $period->start_date->format('d/m/Y').' – '.$period->end_date->format('d/m/Y').' · '.match ($period->status) {
+                    MaintenancePeriodStatus::Open => 'Abierto',
+                    MaintenancePeriodStatus::Submitted => 'En revisión',
+                    MaintenancePeriodStatus::ChangesRequested => 'Cambios solicitados',
+                    MaintenancePeriodStatus::Approved => 'Aprobado',
+                    MaintenancePeriodStatus::Closed => 'Cerrado',
+                })->all()),
             TextEntry::make('notes')->label('Notas')->columnSpanFull(),
         ]);
     }
@@ -151,6 +162,27 @@ class MaintenanceServiceResource extends Resource
             ->label('Capturar actividades')
             ->icon(Heroicon::OutlinedPencilSquare)
             ->url(fn (MaintenanceService $record): string => static::getActivitiesUrl($record));
+    }
+
+    public static function submitPeriodAction(): Action
+    {
+        return Action::make('submitPeriod')
+            ->label('Enviar a revisión')
+            ->requiresConfirmation()
+            ->visible(fn (MaintenanceService $record): bool => (auth()->user()?->can('operate', [$record, 'maintenance.report.submit']) ?? false)
+                && $record->report_frequency !== ReportFrequency::None
+                && $record->periods()->where('status', MaintenancePeriodStatus::Open)->whereDate('end_date', '<=', now(config('app.timezone'))->toDateString())->exists())
+            ->authorize(fn (MaintenanceService $record): bool => auth()->user()?->can('operate', [$record, 'maintenance.report.submit']) ?? false)
+            ->schema([
+                Select::make('period_id')->label('Periodo')->required()
+                    ->options(fn (MaintenanceService $record): array => $record->periods()->where('status', MaintenancePeriodStatus::Open)
+                        ->whereDate('end_date', '<=', now(config('app.timezone'))->toDateString())
+                        ->orderBy('start_date')->get()->mapWithKeys(fn ($period): array => [$period->id => $period->start_date->format('d/m/Y').' – '.$period->end_date->format('d/m/Y')])->all()),
+            ])
+            ->action(function (MaintenanceService $record, array $data): void {
+                app(MaintenancePeriodLifecycle::class)->submit(auth()->user(), $record->id, (int) $data['period_id']);
+                Notification::make()->title('Periodo enviado a revisión')->success()->send();
+            });
     }
 
     public static function workProgramAction(): Action

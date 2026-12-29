@@ -68,7 +68,7 @@ class MaintenanceFindingCapture
     public function create(User $actor, int $serviceId, array $data): MaintenanceFinding
     {
         return DB::transaction(function () use ($actor, $serviceId, $data): MaintenanceFinding {
-            $service = MaintenanceService::query()->findOrFail($serviceId);
+            $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
             $authenticatedActor = User::query()->findOrFail($actor->id);
             Gate::forUser($authenticatedActor)->authorize('operate', [$service, 'maintenance.finding.create']);
 
@@ -131,7 +131,7 @@ class MaintenanceFindingCapture
 
     private function period(MaintenanceService $service, mixed $periodId): MaintenancePeriod
     {
-        $period = $service->periods()->whereKey($periodId)->first();
+        $period = $service->periods()->lockForUpdate()->whereKey($periodId)->first();
         if ($period === null) {
             throw ValidationException::withMessages([
                 'maintenance_period_id' => 'Seleccione un periodo del Servicio.',
@@ -145,7 +145,7 @@ class MaintenanceFindingCapture
     {
         if ($period->status !== MaintenancePeriodStatus::Open) {
             throw ValidationException::withMessages([
-                'maintenance_period_id' => 'No se pueden registrar hallazgos en un periodo cerrado.',
+                'maintenance_period_id' => 'El Periodo no admite nuevos hallazgos.',
             ]);
         }
 
