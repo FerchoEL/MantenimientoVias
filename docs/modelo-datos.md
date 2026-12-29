@@ -19,9 +19,9 @@ Fuente: `fuentes/Documentacion_Proyecto_Mantenimiento_Vias_KPGroup_v1.1.pdf`, se
 | `materials`, `plant_materials` | catálogo maestro global y habilitación por Planta | `materials.code` único; `plant_materials` tiene FKs restrictivas, `is_enabled` y único `(plant_id, material_id)`; no son saldos |
 | MV-063/MV-064-C/MV-075: `service_material_balances`, `inventory_movements` | saldo materializado por Servicio/Material, con `minimum_quantity` opcional | FK nullable única desde movimiento inicial a línea aprobada; mínimo nullable `DECIMAL(14,3) UNSIGNED`, independiente por Servicio/Material; no duplicar Planta ni Servicio derivable del Periodo |
 | MV-064-A: `inventory_liftings`, `inventory_lifting_lines`, `inventory_lifting_events` | captura inicial única por Servicio, revisión y evento de envío | encabezado único por Servicio; líneas únicas por levantamiento/revisión/material; eventos únicos por levantamiento/revisión/tipo; FKs restrictivas |
-| Diseño MV-073 (no implementado): `maintenance_period_inventories` y `maintenance_period_inventory_lines` | snapshot canónico por Periodo y línea por Material con cantidades y atributos congelados | cabecera única por Periodo; línea única por snapshot/Material; FK restrictivas; Reporte futuro 1:1 lo consume |
-| Propuesta `maintenance_reports` | folio y artefacto documental único por Periodo | un reporte por Periodo; fuente de aprobación pendiente |
-| Propuesta `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | snapshots por aprobar; no modifica registros fuente |
+| MV-074: `maintenance_period_inventories` y `maintenance_period_inventory_lines` | snapshot canónico por Periodo y línea por Material con cantidades y atributos congelados | implementado en código y migraciones; cabecera única por Periodo, línea única por snapshot/Material; integración con aprobación pendiente |
+| Diseño aprobado `maintenance_reports` (no implementado) | folio, selecciones JSON y artefacto documental único por Periodo | FK única al Periodo; aprobación en el estado del Periodo |
+| Alternativa histórica `maintenance_report_activity_progresses`, `maintenance_report_findings` | selección editorial exacta y ordenada | pivotes descartados para el MVP a favor de listas JSON en cabecera |
 | `maintenance_findings` | servicio, periodo, fecha de detección, descripción, capturista, ubicación opcional y atención opcional | Periodo y detección originales conservados; `resolved_at` y `resolved_by` registran la atención desde MV-079 |
 
 ## MV-059 / MV-060 — catálogo global de materiales
@@ -171,21 +171,20 @@ propuesta mínima, la selección editorial del Reporte debe persistir renglones 
 avance explícitos del Periodo del Reporte (con orden y snapshots suficientes para
 reproducir el documento aprobado), agrupables por actividad al presentar. No se
 debe seleccionar la actividad y expandir automáticamente todo su historial.
-La tabla y los campos de esa selección no están aprobados ni implementados.
-Como nombres conceptuales, se sugieren `maintenance_report_activity_progresses`
+La propuesta histórica de tablas y campos no está implementada y fue sustituida
+por la selección JSON aprobada en MV-080. Como nombres conceptuales se sugirieron `maintenance_report_activity_progresses`
 (reporte, avance del periodo, orden, `selected_by`, `selected_at` y snapshots
 reproducibles) y `maintenance_report_findings` (reporte, hallazgo, orden y
-actor/fecha de selección). Son opciones de diseño, no aprobación de tablas o
-columnas; una tabla de eventos de Periodo registra las transiciones de envío,
-devolución y aprobación, no una copia de selección.
+actor/fecha de selección). Eran opciones de diseño, no tablas implementadas;
+la futura trazabilidad de transiciones de Periodo no sustituye la selección.
 
 La selección de actividades/hallazgos puede ser de cero a todos y permite orden
 editorial. Excluir o deseleccionar conserva el histórico operativo y no cambia
 actividades, avances, estados, evidencias, cantidades ni inventario. El resumen
 de inventario se forma con todos los movimientos válidos del Periodo, incluidos
 los ligados a actividades omitidas del PDF. El vínculo uno-a-uno Reporte–Periodo
-proviene de RC-022; usar el estado del Periodo como única aprobación del Reporte
-sigue siendo propuesta pendiente, no una estructura confirmada.
+proviene de RC-022; MV-080 aprobó utilizar el estado del Periodo como única
+aprobación del Reporte, todavía sin implementar.
 
 ## MV-006 → MV-008: acuerdos posteriores confirmados
 1. `clients.short_name` y `plants.short_name` son opcionales (nullable), confirmados por el responsable el 2026-10-26; ver [decisiones técnicas](decisiones-tecnicas.md).
@@ -1047,3 +1046,84 @@ periódicas. El cierre actual requiere el snapshot si el Servicio tiene
 movimientos de inventario. No hay todavía una transición aprobatoria que invoque
 automáticamente el servicio; los Periodos históricos cerrados sin snapshot no
 se reconstruyen automáticamente.
+
+## MV-080 — reporte único por Periodo: diseño aprobado, no implementado
+
+La identidad operativa es el `maintenance_periods.id` de un Servicio. Cliente y
+Planta se derivan de Servicio; la frecuencia define las fechas del corte, no un
+reporte adicional. El reporte lógico puede existir sin fila documental hasta el
+primer envío. El inventario definitivo se consulta por `MaintenancePeriod::inventory()`
+y sus líneas MV-074, no desde `service_material_balances` ni copiando sus líneas.
+
+### Alternativas y decisión
+
+1. Añadir folio, selecciones y archivo al propio Periodo evita una tabla y tiene
+   unicidad por identidad. Mezcla datos de operación con metadatos editoriales y
+   del documento, y el bloqueo actual del modelo cerrado limita su mantenimiento.
+2. **Diseño aprobado:** una única cabecera `maintenance_reports`, con
+   FK restrictiva `maintenance_period_id` única. Separa metadatos del documento,
+   conserva un solo reporte por Periodo y permite que el Periodo siga siendo la
+   única fuente de estado y aprobación. No replica Servicio, Cliente, Planta,
+   fechas ni contenido de inventario. Para separar esos metadatos, todavía
+   inexistentes, requiere una tabla; ampliar Periodo sigue siendo viable sin
+   ella. Esta decisión aprueba el diseño, no crea ni implementa la tabla.
+
+Campos conceptuales de la cabecera: `maintenance_period_id`, folio nullable y
+único al asignarse, listas editoriales ordenadas, y disk/ruta privados del PDF
+oficial con su huella para detectar sustituciones. `null` en las selecciones
+significa revisión no completada; listas vacías explícitas significan que se
+eligieron cero elementos. La asignación del folio, el momento exacto del archivo,
+tipos, índices y política de integridad requieren diseño de implementación.
+No añadir un segundo `status`, ni duplicar `submitted_at` o `approved_at`.
+
+Para el MVP se aprueba guardar en esa cabecera listas JSON ordenadas de IDs de
+avances, hallazgos, evidencias de actividad y evidencias de hallazgo. Una lista de
+IDs no duplica registros ni archivos y evita tablas de selección para una edición
+pequeña; cada tipo tiene su propio arreglo. Con ella **no existen FK ni unicidad
+física sobre cada ID**: al guardar y aprobar, servidor debe bloquear la revisión,
+reautorizar, verificar existencia, IDs sin repetición, pertenencia al Servicio,
+Periodo y padre seleccionado, además de validar que las evidencias de actividad
+pertenezcan a los avances seleccionados. Rechazar referencias inválidas, no
+eliminarlas silenciosamente. El orden es el del arreglo; cero, algunas o todas son
+opciones válidas. Conservar la selección en devoluciones y permitir modificarla
+antes de aprobar. Usar control de concurrencia para impedir que una selección
+obsoleta sobrescriba otra. La alternativa con tablas relacionales aportaría FK por
+tipo, pero fue descartada para este MVP; no se crearán pivotes en MV-080.
+
+El PDF aprobado privado es el artefacto congelado que preserva la presentación,
+incluidos nombres y datos que pueden cambiar; guardar sólo IDs y consultar datos
+actuales no reproduce por sí mismo un PDF histórico. No se propone duplicar
+archivos de evidencia ni snapshots genéricos por renglón. Si se requiere reconstruir
+el PDF byte a byte después de perder el original, debe definirse una estrategia de
+retención/versionado aparte; no se presume garantizada por las referencias.
+
+### Pertenencia temporal y selección
+
+- Actividades: consultar `maintenance_activity_progresses.maintenance_period_id`
+  igual al Periodo; comprobar que su actividad pertenezca al Servicio y que la
+  fecha sea válida. Presentar fecha, cantidad, notas y capturista del avance;
+  concepto, ubicación, unidad y responsable proceden de la actividad/snapshots
+  existentes. No expandir avances de otros Periodos. La evidencia se resuelve
+  mediante `maintenance_activity_progress_id`, no por toda la actividad.
+- Hallazgos: consultar sólo los del Servicio. Detectados: Periodo original igual
+  al corte. Atendidos: `resolved_at` dentro de sus fechas locales inclusivas,
+  usando un intervalo de inicio inclusivo y día siguiente al fin exclusivo.
+  Anteriores sin atención registrada al instante de referencia: detección anterior
+  y `resolved_at` nulo o posterior a ese instante; considerar también cuándo se
+  capturó el registro para no presentar un dato aún inexistente como conocido.
+  Un hallazgo puede cumplir varias categorías: mostrar una sola fila con etiquetas,
+  sin copiarlo ni cambiar su Periodo. El instante de referencia y tratamiento de
+  capturas tardías necesitan aprobación; para filas anteriores a MV-079, nulo no
+  demuestra que realmente estuvieran pendientes. No existe FK del Periodo de
+  atención, de modo que atribuirlo por fecha depende de límites fiables.
+- Evidencias: seleccionar IDs del padre incluido, conservar `disk` por fila y
+  acceso privado autorizado. Si se quita un padre, no publicar sus fotos; rechazar
+  o limpiar explícitamente referencias editoriales incompatibles antes de aprobar.
+  Sin nuevos límites de selección hasta resolver P-03.
+- Inventario: abierto muestra sólo cálculo provisional MV-074 con instante de
+  referencia; `calculate()` actualmente sólo admite `open`, por lo que revisión
+  de un corte `submitted` necesita adaptar esa lectura o acordar cómo conservar
+  una vista provisional. Aprobado consume snapshot definitivo único; nunca el
+  saldo actual. `initial` abre el primer corte y no se suma a entradas; en los
+  siguientes, la apertura es el cierre del snapshot anterior. Incluir todos los
+  movimientos válidos, aunque su actividad no se seleccione para el PDF.

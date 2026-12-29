@@ -2628,6 +2628,10 @@ estructura y la decisión de reutilizar la aprobación de Periodo siguen pendien
 También se documentó que actor, fecha y acción de aprobación deben auditarse
 desde la primera versión que apruebe, no diferirse hasta MV-087.
 
+Nota posterior: la formalización MV-080 del 2026-12-28 aprueba la cabecera
+documental, selección JSON y estado único del Periodo como diseño; esta bitácora
+histórica conserva lo que estaba pendiente el 2026-12-09.
+
 MV-063 está listo para diseño conceptual, pero no para migración: faltan precisión
 y unidad/redondeo, tipos y efectos/signos de movimientos, secuencia de la FK hacia
 líneas de levantamiento (064-A debe preceder a esa FK) y decisión sobre movimiento
@@ -3115,3 +3119,35 @@ Pruebas dirigidas SQLite en memoria: 38 aprobadas, 217 aserciones. Suite complet
 Las 20 omisiones requieren MariaDB aislada; queda pendiente la validación manual
 de la acción y filtros en ambos paneles. No se ejecutaron migraciones ni seeders
 operativos, ni se modificaron datos reales.
+
+## MV-080 — diseño de reporte único por Periodo — 2026-12-28
+
+**Diseño aprobado documentalmente; implementación pendiente en las actividades posteriores.** Se contrastaron código,
+migraciones, decisiones anteriores, fuentes funcionales y Gantt MV-081–MV-090.
+El Periodo identifica el corte; los avances aportan el Periodo exacto, las fotos
+privadas se vinculan al avance o hallazgo y MV-074 aporta el inventario canónico.
+MV-079 permite identificar atenciones registradas por fecha, con la limitación
+de datos históricos indicada en su apartado. La migración de MV-079 permanece
+pendiente de aplicación operativa según el último estado documentado; no se
+consultó MariaDB para volver a comprobarlo.
+
+Se aprueba como diseño una cabecera documental 1:1 y selecciones JSON ordenadas de IDs, sin
+duplicar líneas de inventario ni fotografías; la integridad de esas referencias
+recae en validación de servidor. El Periodo será la fuente única de aprobación
+del Reporte. El diseño, sus alternativas y límites están en modelo-datos; la secuencia
+y la coordinación entre snapshot, PDF y aprobación están en arquitectura.
+
+Pendientes: decisiones restantes listadas en decisiones-tecnicas; implementación
+del flujo de envío/devolución/aprobación, concurrencia de las
+capturas y cálculo provisional durante revisión; disponibilidad del formato
+oficial y del croquis; folio P-04 y fotos P-03; validación InnoDB aislada en la
+implementación futura. No se encontró el archivo del formato oficial: se consultó
+la descripción funcional, no una plantilla real. No se ejecutaron pruebas,
+migraciones, seeders ni operaciones sobre MariaDB; MV-080 sólo modifica
+documentación y no inicia MV-081.
+
+El responsable formalizó el 2026-12-28 la cabecera, JSON y aprobación única;
+un Periodo aprobado no regresa a captura ordinaria. Para Servicios `none` no se
+exige PDF ni revisión editorial periódica; su cierre operativo e integración con
+snapshot siguen pendientes. La fuente institucional del PDF debe contrastarse
+antes de implementar su plantilla.

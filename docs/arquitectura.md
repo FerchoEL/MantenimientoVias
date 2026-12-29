@@ -21,9 +21,9 @@ define saldo documental/operativo por Servicio y Material; N/R permanecen
 separados, la Planta se deriva del Servicio y no hay transferencia entre
 Servicios. Los movimientos se relacionan con su Periodo y el final aprobado de
 un Periodo sólo continúa al siguiente consecutivo del mismo Servicio (RN-INV-002).
-FIX-AUD-INVENTARIO-01 propone un snapshot único por Periodo que consuma el Reporte
-1:1, pero la estructura exacta y la reutilización del estado de Periodo para
-aprobar el Reporte requieren confirmación. El histórico operativo es completo;
+MV-074 implementa el snapshot único por Periodo; su consumo por el Reporte 1:1
+y el estado del Periodo como fuente única de aprobación se aprobaron en el
+diseño MV-080, pero la integración todavía no existe. El histórico operativo es completo;
 la selección editorial del PDF no altera actividad, avances, evidencias,
 cantidades o movimientos. La selección del Reporte debe limitar avances al
 Periodo exacto, porque una actividad lógica puede abarcar varios Periodos.
@@ -433,3 +433,81 @@ no se confunden con los snapshots inmutables por Periodo de MV-074. Las consulta
 se limitan a las relaciones del Servicio autorizado, reutilizan el permiso
 `maintenance.inventory.view` y cargan anticipadamente material, unidad, Periodo
 y responsable.
+
+## MV-080 — arquitectura del reporte por Periodo aprobada como diseño
+
+**Diseño aprobado documentalmente; no implementado.** El Periodo es la identidad
+y fuente única de aprobación; una cabecera documental 1:1 almacenará folio, selección y
+referencia al PDF oficial. Las operaciones y evidencias existentes siguen siendo
+la fuente del historial interno. El PDF contiene únicamente avances y hallazgos
+seleccionados con sus fotografías elegidas, pero el inventario comprende todos
+los movimientos válidos y consume el snapshot canónico MV-074. La propuesta de
+datos y sus límites están en [modelo de datos](modelo-datos.md#mv-080--reporte-único-por-periodo-diseño-aprobado-no-implementado).
+
+Flujo previsto: Supervisor captura y envía `open → submitted`; Jefe revisa y
+selecciona, puede solicitar `changes_requested` con motivo; Supervisor corrige y
+reenvía al mismo corte; Jefe aprueba y después se consulta o descarga el PDF
+oficial. `closed` permanece como cierre posterior existente. Estos estados ya
+están definidos, pero envío, devolución, reenvío y aprobación aún no existen.
+La aprobación del Periodo es la única aprobación del Reporte; una vez aprobado,
+no regresa a captura ordinaria ni se implementan reaperturas, versiones o edición
+del PDF aprobado. Las devoluciones previas reutilizan el mismo Periodo. No se
+crea una aprobación paralela ni se modifica el inventario operativo.
+Las capturas actuales exigen `open`; por ello, para corregir tras una devolución
+habrá que definir si la transición regresa a `open` o si ciertas correcciones se
+permiten en `changes_requested`. No se presume ninguna opción aprobada ni que los
+formularios actuales permitan corregir todos los datos históricos.
+
+La aprobación futura debe bloquear Servicio y Periodo, reautorizar y verificar
+estado, selección, consistencia temporal y concurrencia. Dentro de una misma
+transacción DB debe establecer `approved`, llamar a `materialize()` —que hoy
+exige ese estado— y asociar los metadatos del documento sin recalcular snapshots
+existentes; si falla, revierte todo. El código actual de captura no demuestra que
+todos los escritores participen en el mismo bloqueo del Servicio ni que un corte
+en revisión quede congelado: MV-081/MV-082 deben cerrar esa carrera antes de
+declarar una aprobación consistente. `calculate()` sólo admite `open`, por lo
+que también deben resolver la vista provisional durante revisión.
+
+Almacenamiento externo y transacción SQL no comparten commit: propuesta para
+MV-089 y posteriores es generar un candidato privado bajo ruta única, confirmar
+que existe y verificar bajo bloqueo que sigue correspondiendo al contenido y
+selección que se aprueban. Si cambió algo, rechazar y regenerar. Sólo entonces
+confirmar referencia/huella, estado y snapshot en DB; ante fallo, retirar el
+candidato de forma segura o dejarlo identificado para limpieza controlada. No
+sobrescribir el archivo aprobado; una falla de almacenamiento debe impedir la
+aprobación oficial. La implementación deberá probar caídas, reintentos y
+descargas autorizadas sin asumir atomicidad entre DB y Filesystem.
+
+Para Servicios con `report_frequency = none` se conservan Periodos operativos,
+actividades, hallazgos, movimientos e inventario, sin exigir PDF ni revisión
+editorial periódica. El cierre operativo mínimo y su integración con el snapshot
+MV-074 siguen sin diseñar: no suponen saltarse continuidad ni integridad, ni
+modifican el comportamiento actual de `close()` o `materialize()`.
+
+El formato oficial de reporte no se encontró en los archivos accesibles del
+proyecto: la documentación funcional describe portada, croquis, actividades,
+fotos, hallazgos e inventario, pero no acredita la maqueta real. El PDF previo de
+Programa es otra salida y no es el reporte oficial. Deben confirmarse formato,
+disponibilidad y autorización de croquis antes de comprometer la plantilla.
+
+### MV-081 — alcance previsto, pendiente de implementación
+
+El Supervisor autorizado enviará `open → submitted` mediante una transacción que
+vuelva a leer y bloquear Servicio/Periodo, revalide actor, asignación, permiso y
+estado persistido, y rechace envíos repetidos. Tras el envío no se admitirán
+capturas ni movimientos ordinarios asociados a ese Periodo; la protección será
+de servidor, no sólo visibilidad de botones. Se conservan los registros fuente.
+Se reutilizarán permisos y estructuras existentes si son suficientes; cualquier
+permiso o tabla adicional debe justificarse antes de implementarse. MV-081 no
+incluye devolución, selección editorial, aprobación ni PDF.
+
+La revisión de puntos de escritura deberá comprender, como mínimo, creación y
+avance de actividades y apertura por fecha (`MaintenanceActivityCapture` y
+`MaintenancePeriodLifecycle`), evidencias de actividad, captura y atención de
+hallazgos y sus evidencias, materialización inicial, entradas, salidas/consumos,
+recobros y ajustes. Deben verificarse tanto los controles actuales de `open` como
+la serialización con el envío: una comprobación previa sin bloqueo compatible
+no demuestra que una escritura concurrente quede fuera del corte enviado. La
+atención posterior de un hallazgo conserva su Periodo original y debe evaluarse
+por el Periodo operativo de atención, no bloquearse simplemente por el estado del
+Periodo de detección. Ninguna de estas adaptaciones se implementa en MV-080.

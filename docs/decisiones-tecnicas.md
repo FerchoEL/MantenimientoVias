@@ -1243,11 +1243,12 @@ persistir la selección de avances del Periodo del Reporte, con orden y snapshot
 suficientes para reproducir el contenido aprobado; la presentación puede agrupar
 renglones por actividad. No seleccionar solo el ID de actividad para luego
 expandir todo su historial ni duplicar/alterar la evidencia fuente. Los hallazgos
-seleccionados también deben pertenecer al Servicio y Periodo del Reporte.
+seleccionados deben pertenecer al Servicio; MV-080 contempla también hallazgos
+anteriores pendientes y atenciones durante el Periodo del Reporte.
 
-RC-022 fundamenta la relación 1:1 Reporte–Periodo. Reutilizar
-`MaintenancePeriod.status` como única aprobación del Reporte y mantener el Reporte
-como artefacto es propuesta FIX-AUD pendiente de confirmar bajo RN-021/RN-024.
+RC-022 fundamenta la relación 1:1 Reporte–Periodo. La propuesta FIX-AUD de usar
+`MaintenancePeriod.status` como única aprobación del Reporte fue aprobada como
+diseño en MV-080; la transición y el artefacto permanecen sin implementar.
 Cualquiera que sea el diseño aprobado, la aprobación debe congelar selección
 editorial, corte de inventario y entradas necesarias para reproducir el PDF; actor,
 fecha y acción de la primera aprobación deben registrarse junto con la primera
@@ -1749,3 +1750,55 @@ Servicio y se ordenan por `occurred_at` e ID descendentes. Se reutilizan
 `maintenance.inventory.view` y la Policy existente; no se agrega permiso,
 escritura, migración ni materialización. Los cortes MV-074 permanecen separados
 del saldo operativo actual.
+
+## MV-080 — diseño de reporte único por Periodo — 2026-12-28
+
+Referencia: solicitudes MV-080 y «Formalización de decisiones y cierre del diseño»
+del responsable del proyecto, 2026-12-28. Alcance autorizado: diseño documental
+aprobado; sin implementación. Se mantienen
+las aclaraciones aprobadas de CIERRE-INVENTARIO-01: un reporte por Periodo,
+selección editorial de cero a todos con orden, histórico íntegro, selección de
+avances del corte exacto y todos los movimientos válidos en inventario.
+Esta formalización sustituye las referencias anteriores que describían como
+pendiente la aprobación de la frontera Periodo/Reporte, del estado único o de
+la selección editorial. La regla de dominio `.ai/rules/kpgroup-domain.md` aún
+contiene esa descripción histórica; no se modifica porque está fuera de los
+cuatro archivos autorizados. Ante esa discrepancia rige esta decisión posterior
+del responsable, sin interpretar que el diseño esté implementado.
+
+Se aprueban como diseño una cabecera `maintenance_reports` 1:1 con Periodo y
+listas JSON ordenadas de selecciones; Periodo conserva el estado único de
+aprobación. La decisión reduce tablas y duplicación, pero traslada a aplicación la integridad
+de referencias y concurrencia. El modelo, alternativas, límites temporales de
+hallazgos, PDF privado y condición de no mezclar Servicios están en
+[modelo de datos](modelo-datos.md#mv-080--reporte-único-por-periodo-diseño-aprobado-no-implementado).
+El PDF aprobado debe conservarse como archivo oficial inmutable; sus referencias
+vivas no garantizan reproducirlo. La arquitectura explica aprobación y manejo
+del almacenamiento externo sin presumir atomicidad con SQL.
+
+Un Periodo aprobado no vuelve a captura mediante el flujo ordinario; no se
+implementarán reaperturas, versiones documentales ni modificaciones al PDF
+aprobado. Las devoluciones anteriores a la aprobación usan el mismo Periodo.
+La corrección de datos operativos conserva su trazabilidad y no presupone que
+todos los registros sean editables. Para `none` se conservan Periodos y operación
+sin exigir PDF o revisión editorial periódica; queda pendiente diseñar su cierre
+operativo y snapshot sin omitir continuidad ni integridad.
+
+Pendientes de decisión: formato y secuencia del folio P-04 y momento de asignación;
+retención del PDF; instante temporal del reporte y
+capturas tardías; tratamiento de hallazgos previos sin atención registrada;
+P-02 de criticidad, P-03 de selección de fotos, P-05 de croquis y formato real
+del reporte. No se inventan límites de fotos ni folio oficial; los detalles
+técnicos del esquema y la plantilla siguen pendientes de implementación.
+
+Dependencias del Gantt consultado (no se modifica): MV-081 envío y protección
+del corte; MV-082 bandeja de revisión y preparación de la aprobación;
+MV-083 selección ordenada de avances; MV-084 selección de hallazgos; MV-085
+selección de evidencias privadas; MV-086 comentarios y solicitud de correcciones;
+MV-087 reenvío y bitácora; MV-088 folio estable; MV-089 portada y croquis;
+MV-090 actividades y fotografías. Según el Gantt, MV-091 aborda hallazgos,
+MV-092 inventario, MV-093 aprobación y archivo inmutable y MV-094 descarga;
+la integración aprobatoria con el snapshot debe concretarse al desarrollar ese
+flujo, sin adelantarla aquí.
+Los permisos `maintenance.report.*` ya figuran en el seeder: falta conectarlos
+a Policies y confirmar la matriz del flujo, sin conceder permisos en este diseño.
