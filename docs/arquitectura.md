@@ -522,3 +522,13 @@ hallazgo utiliza el Periodo abierto de atención. Enviar no materializa inventar
 ni aprueba el corte. MV-082 conserva pendiente la integración de aprobación y
 materialización definitiva. La garantía de espera entre transacciones requiere
 validación adicional en InnoDB aislado.
+
+### MV-030 — apertura asistida desde el Servicio
+
+El detalle administrativo consulta una propuesta sin escritura y presenta el
+rango para confirmación. `MaintenancePeriodLifecycle::open()` sigue siendo la
+única frontera de apertura manual: revalida rol, permiso, estado, fechas y
+propuesta bajo el bloqueo del Servicio. Para `none` recibe fechas manuales.
+Las fechas persistidas no son editables mediante el modelo. No se añade creación
+al iniciar el Servicio ni al enviar un Periodo; se conserva la apertura ya
+existente de MV-030-A durante la captura de actividades.

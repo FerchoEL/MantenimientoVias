@@ -66,6 +66,10 @@ class MaintenancePeriod extends Model
                 throw ValidationException::withMessages(['period' => 'No se puede modificar un periodo cerrado.']);
             }
 
+            if ($this->isDirty(['start_date', 'end_date'])) {
+                throw ValidationException::withMessages(['dates' => 'No se pueden modificar las fechas de un Periodo existente.']);
+            }
+
             return parent::performUpdate($query);
         });
     }

@@ -27,6 +27,103 @@ use Tests\DatabaseTestCase;
 
 class MaintenancePeriodLifecycleTest extends DatabaseTestCase
 {
+    public static function assistedRanges(): array
+    {
+        return [
+            'weekly' => [ReportFrequency::Weekly, '2027-01-31', null, ['2027-01-31', '2027-02-06'], ['2027-02-07', '2027-02-13']],
+            'biweekly' => [ReportFrequency::Biweekly, '2027-01-31', null, ['2027-01-31', '2027-02-14'], ['2027-02-15', '2027-03-01']],
+            'monthly anniversary' => [ReportFrequency::Monthly, '2027-01-31', null, ['2027-01-31', '2027-02-27'], ['2027-02-28', '2027-03-30']],
+            'weekly final partial' => [ReportFrequency::Weekly, '2027-01-31', '2027-02-10', ['2027-01-31', '2027-02-06'], ['2027-02-07', '2027-02-10']],
+        ];
+    }
+
+    #[DataProvider('assistedRanges')]
+    public function test_assisted_ranges_reuse_periodicity_without_writing(ReportFrequency $frequency, string $start, ?string $end, array $first, array $second): void
+    {
+        $actor = $this->manager();
+        $service = $this->service(['start_date' => $start, 'end_date' => $end, 'report_frequency' => $frequency]);
+        $lifecycle = app(MaintenancePeriodLifecycle::class);
+        $suggestion = $lifecycle->suggestNextDates($service);
+        $this->assertSame(['start_date' => $first[0], 'end_date' => $first[1]], $suggestion);
+        $this->assertSame(0, $service->periods()->count());
+        $period = $lifecycle->open($actor, $service->id, $suggestion);
+        $original = $period->fresh()->getAttributes();
+        $next = $lifecycle->suggestNextDates($service);
+        $this->assertSame(['start_date' => $second[0], 'end_date' => $second[1]], $next);
+        $lifecycle->open($actor, $service->id, $next);
+        $this->assertSame($original, $period->fresh()->getAttributes());
+        if ($end !== null) {
+            $this->assertNull($lifecycle->suggestNextDates($service));
+        }
+    }
+
+    public function test_assisted_open_rejects_stale_and_manipulated_ranges_and_preserves_history(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service();
+        $lifecycle = app(MaintenancePeriodLifecycle::class);
+        $suggestion = $lifecycle->suggestNextDates($service);
+        $this->assertRejected(fn () => $lifecycle->open($actor, $service->id, ['start_date' => '2026-11-05', 'end_date' => '2026-11-12']), 'end_date');
+        $period = $lifecycle->open($actor, $service->id, $suggestion);
+        $original = $period->fresh()->getAttributes();
+        $this->assertRejected(fn () => $lifecycle->open($actor, $service->id, $suggestion), 'dates');
+        $this->assertSame(1, $service->periods()->count());
+        $this->assertSame($original, $period->fresh()->getAttributes());
+        $this->assertRejected(fn () => $period->update(['end_date' => '2026-11-12']), 'dates');
+    }
+
+    public function test_assisted_open_is_available_on_the_admin_service_page_and_none_accepts_manual_dates(): void
+    {
+        $actor = $this->manager('Jefe de supervisores');
+        $service = $this->service();
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+            ->assertActionVisible('openPeriod')
+            ->mountAction('openPeriod')
+            ->assertActionDataSet(['start_date' => '2026-11-05', 'end_date' => '2026-11-11'])
+            ->callMountedAction()
+            ->assertHasNoActionErrors()
+            ->assertSee('05/11/2026');
+        $this->assertSame(1, $service->periods()->count());
+
+        $manual = $this->service(['report_frequency' => ReportFrequency::None]);
+        $this->assertNull(app(MaintenancePeriodLifecycle::class)->suggestNextDates($manual));
+        Livewire::test(ViewMaintenanceService::class, ['record' => $manual->id])
+            ->callAction('openPeriod', ['start_date' => '2026-11-07', 'end_date' => '2026-11-09'])
+            ->assertHasNoActionErrors();
+        $this->assertSame('2026-11-07', $manual->periods()->sole()->start_date->toDateString());
+    }
+
+    public function test_assisted_modal_rejects_stale_and_manipulated_dates(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service();
+        $this->actingAs($actor);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $modal = Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])->mountAction('openPeriod');
+        $suggestion = app(MaintenancePeriodLifecycle::class)->suggestNextDates($service);
+        app(MaintenancePeriodLifecycle::class)->open($actor, $service->id, $suggestion);
+        $modal->callMountedAction()->assertNotified();
+        $this->assertSame(1, $service->periods()->count());
+
+        Livewire::test(ViewMaintenanceService::class, ['record' => $service->id])
+            ->callAction('openPeriod', ['start_date' => '2026-11-12', 'end_date' => '2026-11-25'])
+            ->assertNotified();
+        $this->assertSame(1, $service->periods()->count());
+    }
+
+    public function test_inconsistent_period_history_has_no_suggested_range_and_cannot_be_extended(): void
+    {
+        $actor = $this->manager();
+        $service = $this->service();
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-05', 'end_date' => '2026-11-11']);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-11-19', 'end_date' => '2026-11-25']);
+        $this->assertNull(app(MaintenancePeriodLifecycle::class)->suggestNextDates($service));
+        $this->assertRejected(fn () => $this->open($actor, $service, '2026-11-26', '2026-12-02'), 'end_date');
+        $this->assertSame(2, $service->periods()->count());
+    }
+
     public function test_none_service_cannot_submit_and_the_action_is_hidden_without_changing_the_period(): void
     {
         $actor = $this->manager('Supervisor');
@@ -599,13 +696,18 @@ class MaintenancePeriodLifecycleTest extends DatabaseTestCase
         }
     }
 
-    public function test_assigned_supervisor_with_explicit_permission_can_operate_but_revoked_assignment_is_rechecked(): void
+    public function test_supervisor_with_explicit_permission_cannot_open_and_revoked_assignment_still_blocks_close(): void
     {
         $actor = $this->manager('Supervisor')->givePermissionTo('maintenance.period.manage');
         $service = $this->service();
         $assignment = MaintenanceServiceSupervisor::factory()->forSupervisor($actor)->for($service, 'service')->create(['start_date' => now()->subDay(), 'end_date' => null]);
-        $period = $this->open($actor, $service);
-        $period->update(['status' => MaintenancePeriodStatus::Approved]);
+        try {
+            $this->open($actor, $service);
+            $this->fail('A supervisor must not open a period manually.');
+        } catch (AuthorizationException) {
+            $this->assertSame(0, $service->periods()->count());
+        }
+        $period = MaintenancePeriod::factory()->for($service, 'service')->create(['status' => MaintenancePeriodStatus::Approved]);
         $assignment->update(['active' => false]);
         $this->expectException(AuthorizationException::class);
         app(MaintenancePeriodLifecycle::class)->close($actor, $period->id);

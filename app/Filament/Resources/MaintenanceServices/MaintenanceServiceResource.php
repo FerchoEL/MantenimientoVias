@@ -25,6 +25,7 @@ use App\MaintenancePeriodLifecycle;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
 use App\Models\MaintenanceActivity;
+use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\ServiceMaterialBalance;
@@ -182,6 +183,40 @@ class MaintenanceServiceResource extends Resource
             ->action(function (MaintenanceService $record, array $data): void {
                 app(MaintenancePeriodLifecycle::class)->submit(auth()->user(), $record->id, (int) $data['period_id']);
                 Notification::make()->title('Periodo enviado a revisión')->success()->send();
+            });
+    }
+
+    public static function openPeriodAction(): Action
+    {
+        return Action::make('openPeriod')
+            ->label('Abrir siguiente Periodo')
+            ->modalSubmitActionLabel('Abrir Periodo')
+            ->visible(fn (MaintenanceService $record): bool => (auth()->user()?->hasRole(['Administrador', 'Jefe de supervisores'], 'web') ?? false)
+                && (auth()->user()?->can('create', [MaintenancePeriod::class, $record]) ?? false)
+                && $record->acceptsNewOperations())
+            ->authorize(fn (MaintenanceService $record): bool => (auth()->user()?->hasRole(['Administrador', 'Jefe de supervisores'], 'web') ?? false)
+                && (auth()->user()?->can('create', [MaintenancePeriod::class, $record]) ?? false))
+            ->schema([
+                Placeholder::make('service_name')->label('Servicio')->content(fn (MaintenanceService $record): string => $record->name),
+                Placeholder::make('frequency')->label('Frecuencia')->content(fn (MaintenanceService $record): string => $record->report_frequency->getLabel()),
+                Placeholder::make('no_range')->label('')->content('No hay un siguiente Periodo válido. Revise la vigencia y la continuidad del Servicio.')
+                    ->visible(fn (MaintenanceService $record): bool => $record->report_frequency !== ReportFrequency::None
+                        && app(MaintenancePeriodLifecycle::class)->suggestNextDates($record) === null),
+                DatePicker::make('start_date')->label('Fecha inicial')->required()
+                    ->readOnly(fn (MaintenanceService $record): bool => $record->report_frequency !== ReportFrequency::None)
+                    ->default(fn (MaintenanceService $record): ?string => app(MaintenancePeriodLifecycle::class)->suggestNextDates($record)['start_date'] ?? null),
+                DatePicker::make('end_date')->label('Fecha final')->required()
+                    ->readOnly(fn (MaintenanceService $record): bool => $record->report_frequency !== ReportFrequency::None)
+                    ->default(fn (MaintenanceService $record): ?string => app(MaintenancePeriodLifecycle::class)->suggestNextDates($record)['end_date'] ?? null),
+            ])
+            ->action(function (MaintenanceService $record, array $data, Action $action): void {
+                try {
+                    app(MaintenancePeriodLifecycle::class)->open(auth()->user(), $record->id, $data);
+                } catch (ValidationException $exception) {
+                    Notification::make()->title('No se pudo abrir el Periodo')->body(collect($exception->errors())->flatten()->first())->danger()->send();
+                    $action->halt();
+                }
+                Notification::make()->title('Periodo abierto')->success()->send();
             });
     }
 

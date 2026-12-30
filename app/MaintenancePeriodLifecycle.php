@@ -7,6 +7,7 @@ use App\Models\MaintenanceService;
 use App\Models\User;
 use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -68,7 +69,11 @@ class MaintenancePeriodLifecycle
         return $this->transaction(function () use ($actor, $serviceId, $dates): MaintenancePeriod {
             // Lock the parent even when it has no periods; independent services remain independent.
             $service = MaintenanceService::query()->lockForUpdate()->findOrFail($serviceId);
-            Gate::forUser(User::query()->findOrFail($actor->getKey()))->authorize('create', [MaintenancePeriod::class, $service]);
+            $authenticatedActor = User::query()->findOrFail($actor->getKey());
+            Gate::forUser($authenticatedActor)->authorize('create', [MaintenancePeriod::class, $service]);
+            if (! $authenticatedActor->hasRole(['Administrador', 'Jefe de supervisores'], 'web')) {
+                throw new AuthorizationException;
+            }
 
             $plant = $service->plant()->sharedLock()->firstOrFail();
             $client = $plant->client()->sharedLock()->firstOrFail();
@@ -82,7 +87,11 @@ class MaintenancePeriodLifecycle
             ])->validate();
             $start = CarbonImmutable::parse($validated['start_date']);
             $end = CarbonImmutable::parse($validated['end_date']);
+            $suggested = $service->report_frequency === ReportFrequency::None ? null : $this->suggestNextDates($service);
             $this->validateDates($service, $start, $end);
+            if ($service->report_frequency !== ReportFrequency::None && $suggested !== $validated) {
+                throw ValidationException::withMessages(['dates' => 'La propuesta del Periodo cambió o la secuencia es inconsistente; vuelva a abrir el formulario.']);
+            }
 
             return $service->periods()->create([
                 'start_date' => $start,
@@ -91,6 +100,39 @@ class MaintenancePeriodLifecycle
                 'created_by' => $actor->getKey(),
             ]);
         });
+    }
+
+    /** Proposes the next periodic range without creating or changing any Periodo.
+     *
+     * @return array{start_date: string, end_date: string}|null
+     */
+    public function suggestNextDates(MaintenanceService $service): ?array
+    {
+        if ($service->report_frequency === ReportFrequency::None || $service->start_date === null) {
+            return null;
+        }
+
+        $periods = $service->periods()->lockForUpdate()->orderBy('start_date')->orderBy('id')->get();
+        $start = CarbonImmutable::instance($service->start_date);
+        foreach ($periods as $sequence => $period) {
+            $end = $this->fullPeriodEnd($service, $sequence);
+            if ($service->end_date !== null && $service->end_date->lt($end)) {
+                $end = CarbonImmutable::instance($service->end_date);
+            }
+            if ($end->lt($start) || ! $period->start_date->equalTo($start) || ! $period->end_date->equalTo($end)) {
+                return null;
+            }
+            $start = $end->addDay();
+        }
+        if ($service->end_date !== null && $start->gt($service->end_date)) {
+            return null;
+        }
+        $end = $this->fullPeriodEnd($service, $periods->count());
+        if ($service->end_date !== null && $service->end_date->lt($end)) {
+            $end = CarbonImmutable::instance($service->end_date);
+        }
+
+        return ['start_date' => $start->toDateString(), 'end_date' => $end->toDateString()];
     }
 
     public function submit(User $actor, int $serviceId, int $periodId): MaintenancePeriod
