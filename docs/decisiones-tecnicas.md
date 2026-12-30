@@ -1810,3 +1810,36 @@ proyecto. Los Servicios con frecuencia `none` no utilizan el envío editorial;
 su cierre operativo sigue pendiente. Para las demás frecuencias, un Periodo
 abierto puede enviarse desde su fecha final inclusive, según la zona horaria
 configurada. No cambian la captura, el inventario ni las demás transiciones.
+
+## MV-030 — apertura asistida de Periodos — 2026-12-29
+
+Responsable funcional: responsable del proyecto; referencia: solicitud «Apertura
+asistida de Periodos». Administrador y Jefe con `maintenance.period.manage`
+confirman manualmente un solo Periodo. La propuesta es una lectura: semanal y
+quincenal usan 7 y 15 días consecutivos; mensual conserva el aniversario original,
+ajustado al último día disponible. Se respetan continuidad y último corte parcial
+únicamente al terminar el Servicio. `none` conserva la captura manual de fechas y
+sus validaciones anteriores. No se habilita edición de fechas ya creadas.
+
+La confirmación revalida autorización, propuesta y vigencia bajo los bloqueos
+existentes. Se sustituye la autorización anterior que permitía la apertura manual
+a un Supervisor con permiso explícito; su captura ordinaria no cambia. No se crea
+un Periodo al iniciar el Servicio ni al enviar otro. La apertura automática previa
+de MV-030-A al capturar actividades continúa sin cambios; este ajuste no agrega
+automatismos. MV-081 sigue pendiente de validación manual.
+
+## Integridad cronológica de inventario — 2026-12-29
+
+Decisión aprobada por el responsable del proyecto: para cada Servicio y material,
+las entradas, salidas y ajustes deben tener una fecha efectiva igual o posterior
+a la máxima ya registrada, incluidos los movimientos iniciales. Se permiten
+varios movimientos de la misma fecha, en orden de registro. La fecha mínima se
+comunica al rechazar; no se reconstruyen ni modifican movimientos anteriores.
+La regularización retroactiva requiere una decisión y un proceso posteriores.
+
+El levantamiento inicial debe tener fecha dentro del primer Periodo aplicable.
+Una vez materializado, las operaciones posteriores válidas y los materiales
+incorporados no invalidan su aplicación ni justifican duplicar movimientos
+iniciales. Esta prevención protege la continuidad de cortes MV-074, pero no
+repara inconsistencias históricas existentes ni implementa la aprobación de
+Periodos; el envío a revisión MV-081 no se modifica.

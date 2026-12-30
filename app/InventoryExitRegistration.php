@@ -136,6 +136,7 @@ class InventoryExitRegistration
                     ]);
                 }
 
+                app(InventoryMovementChronology::class)->assertAllowed($balance, $date);
                 $before = BigDecimal::of((string) $balance->quantity)->toScale(3);
 
                 if ($before->compareTo($amount) < 0) {

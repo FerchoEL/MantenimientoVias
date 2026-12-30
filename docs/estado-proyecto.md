@@ -3177,3 +3177,32 @@ Suite SQLite en memoria tras los ajustes: 774 pruebas, 752 aprobadas, 22 omitida
 están las dos nuevas pruebas de concurrencia de envío y captura. Quedan pendientes
 esa validación InnoDB y la prueba manual en ambos paneles. No se ejecutaron
 migraciones ni seeders operativos y no se modificaron datos reales.
+
+## MV-030 — apertura asistida de Periodos — 2026-12-29
+
+El detalle administrativo del Servicio permite a Administrador/Jefe con permiso
+consultar el siguiente rango y confirmar la apertura mediante el ciclo existente.
+Las fechas semanales, quincenales y mensuales se calculan con el anclaje aprobado;
+`none` mantiene fechas manuales. La confirmación revalida la propuesta bajo el
+bloqueo del Servicio y las fechas existentes no son editables desde el modelo.
+El Supervisor no puede abrir manualmente; permanece la apertura automática de
+MV-030-A durante la captura, sin nuevos automatismos. No se modificó MV-081 ni se
+aplicaron migraciones o seeders operativos. La validación manual del formulario y
+de MV-081, y la concurrencia real en MariaDB aislada, permanecen pendientes.
+
+Pruebas dirigidas de ciclo y modelo: 112 aprobadas y 440 aserciones. Suite
+completa SQLite en memoria: 782 pruebas, 760 aprobadas, 22 omitidas, ninguna
+fallida, 4.600 aserciones y código 0. Las omisiones requieren MariaDB aislada.
+
+## Integridad cronológica del inventario — 2026-12-29
+
+Entradas, salidas y ajustes rechazan fechas anteriores al último movimiento del
+mismo Servicio y material, dentro de la transacción. La materialización inicial
+exige una fecha del primer Periodo y conserva su estado aplicado después de
+operaciones posteriores válidas. La regla no corrige datos históricos ni altera
+la aprobación de Periodos pendiente.
+
+Suite SQLite en memoria: 796 pruebas, 773 aprobadas, 23 omitidas, ninguna fallida
+y 4.669 aserciones. La nueva prueba de concurrencia con fechas distintas, junto a
+las demás pruebas InnoDB, queda pendiente de ejecución en MariaDB aislada. No se
+ejecutaron migraciones ni seeders operativos y no se modificaron datos reales.

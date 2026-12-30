@@ -151,6 +151,7 @@ class InventoryEntryRegistration
                         ->firstOrFail();
                 }
 
+                app(InventoryMovementChronology::class)->assertAllowed($balance, $date);
                 $before = BigDecimal::of((string) $balance->quantity)->toScale(3);
                 $after = $before->plus($amount)->toScale(3);
 

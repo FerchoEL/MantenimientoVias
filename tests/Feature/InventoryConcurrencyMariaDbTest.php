@@ -103,6 +103,29 @@ class InventoryConcurrencyMariaDbTest extends MariaDbTestCase
         $this->assertSame('140.000', $entries[1]->balance_after);
     }
 
+    public function test_concurrent_entries_with_different_dates_never_commit_a_backdated_sequence(): void
+    {
+        $material = Material::factory()->create();
+        $context = $this->serviceWithApprovedInventory([[$material, '100.000']]);
+        $results = $this->runConcurrent([$context['service']->getKey()], [
+            $this->operation('entry', $context, ['material_id' => $material->getKey(), 'quantity' => '10.000', 'date' => '2026-12-12']),
+            $this->operation('entry', $context, ['material_id' => $material->getKey(), 'quantity' => '20.000', 'date' => '2026-12-13']),
+        ]);
+        $balance = $context['service']->serviceMaterialBalances()->where('material_id', $material->getKey())->firstOrFail();
+        $entries = $balance->movements()->where('type', InventoryMovementType::Entry->value)->orderBy('id')->get();
+
+        $this->assertContains($results, [['ok', 'ok'], ['ok', 'validation'], ['validation', 'ok']]);
+        $this->assertSame(count(array_filter($results, fn (string $result): bool => $result === 'ok')), $entries->count());
+        if ($entries->count() === 2) {
+            $this->assertSame('2026-12-12', $entries[0]->occurred_at->toDateString());
+            $this->assertSame('2026-12-13', $entries[1]->occurred_at->toDateString());
+            $this->assertSame('130.000', $balance->quantity);
+        } else {
+            $this->assertSame('2026-12-13', $entries->sole()->occurred_at->toDateString());
+            $this->assertSame('120.000', $balance->quantity);
+        }
+    }
+
     public function test_two_concurrent_first_general_entries_create_one_service_balance(): void
     {
         $initialMaterial = Material::factory()->create(['type' => MaterialType::Nuevo]);
@@ -337,7 +360,7 @@ try {
     $actor = App\Models\User::findOrFail($operation['actor_id']);
     $serviceId = (int) $operation['service_id'];
     if ($operation['type'] === 'entry') {
-        app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], '2026-12-12');
+        app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], $operation['date'] ?? '2026-12-12');
     } elseif ($operation['type'] === 'recovery-entry') {
         app(App\InventoryEntryRegistration::class)->register($actor, $serviceId, (int) $operation['material_id'], $operation['quantity'], '2026-12-12', null, (int) $operation['activity_id']);
     } elseif ($operation['type'] === 'exit') {

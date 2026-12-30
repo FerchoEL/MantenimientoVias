@@ -58,6 +58,10 @@ class InventoryInitialMaterialization
             return $this->state('blocked', 'El primer Periodo del Servicio debe estar abierto y comenzar con el Servicio.', $period);
         }
 
+        if (! $this->liftingDateBelongsToPeriod($lifting, $period)) {
+            return $this->state('blocked', 'La fecha del levantamiento debe pertenecer al primer Periodo del Servicio.', $period);
+        }
+
         return $this->state('pending', 'El levantamiento aprobado está listo para materializarse en el primer Periodo abierto.', $period, $this->lineRows($lines));
     }
 
@@ -112,6 +116,12 @@ class InventoryInitialMaterialization
                 if (! $this->isEligiblePeriod($service, $period)) {
                     throw ValidationException::withMessages([
                         'inventory_materialization' => 'El primer Periodo del Servicio debe estar abierto y comenzar con el Servicio.',
+                    ]);
+                }
+
+                if (! $this->liftingDateBelongsToPeriod($lifting, $period)) {
+                    throw ValidationException::withMessages([
+                        'inventory_materialization' => 'La fecha del levantamiento debe pertenecer al primer Periodo del Servicio.',
                     ]);
                 }
 
@@ -232,9 +242,10 @@ class InventoryInitialMaterialization
             return ['state' => 'empty', 'period' => null, 'lines' => $this->lineRows($lines)];
         }
 
-        if ($balances->count() !== $lines->count()
+        if ($balances->count() < $lines->count()
             || $allMovements->count() < $lines->count()
-            || $lineMovements->count() !== $lines->count()) {
+            || $lineMovements->count() !== $lines->count()
+            || $allMovements->where('type', InventoryMovementType::Initial)->count() !== $lines->count()) {
             return ['state' => 'conflict', 'period' => null, 'lines' => []];
         }
 
@@ -273,17 +284,18 @@ class InventoryInitialMaterialization
             $balanceMovements = $balance->movements->sortBy('id')->values();
             $expectedLine = $expectedMaterials->get($balance->material_id);
 
-            if ($expectedLine === null
-                || $balanceMovements->isEmpty()
-                || (int) $balanceMovements->first()->getKey() !== (int) $lineMovements->get($expectedLine->getKey())->getKey()
-                || (int) $balanceMovements->first()->inventory_lifting_line_id !== (int) $expectedLine->getKey()) {
+            if ($balanceMovements->isEmpty()
+                || ($expectedLine !== null && ((int) $balanceMovements->first()->getKey() !== (int) $lineMovements->get($expectedLine->getKey())->getKey()
+                    || (int) $balanceMovements->first()->inventory_lifting_line_id !== (int) $expectedLine->getKey()))
+                || ($expectedLine === null && ($balanceMovements->first()->type !== InventoryMovementType::Entry
+                    || BigDecimal::of((string) $balanceMovements->first()->balance_before)->compareTo('0.000') !== 0))) {
                 return ['state' => 'conflict', 'period' => null, 'lines' => []];
             }
 
             $previousBalance = BigDecimal::of((string) $balanceMovements->first()->balance_after);
 
             foreach ($balanceMovements->skip(1) as $movement) {
-                if ($movement->type !== InventoryMovementType::Entry
+                if (! in_array($movement->type, [InventoryMovementType::Entry, InventoryMovementType::Exit, InventoryMovementType::AdjustmentIn, InventoryMovementType::AdjustmentOut], true)
                     || $movement->inventory_lifting_line_id !== null
                     || BigDecimal::of((string) $movement->balance_before)->compareTo($previousBalance) !== 0
                     || (int) $movement->period->maintenance_service_id !== (int) $service->getKey()) {
@@ -322,6 +334,13 @@ class InventoryInitialMaterialization
 
         return $period->status === MaintenancePeriodStatus::Open
             && $periodStart === $service->start_date->toDateString();
+    }
+
+    private function liftingDateBelongsToPeriod(InventoryLifting $lifting, MaintenancePeriod $period): bool
+    {
+        $date = $lifting->counted_at->toDateString();
+
+        return $date >= $period->start_date->toDateString() && $date <= $period->end_date->toDateString();
     }
 
     private function authorizeMaterializer(User $actor, MaintenanceService $service): void

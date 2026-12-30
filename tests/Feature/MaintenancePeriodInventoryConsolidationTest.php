@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\InventoryAdjustmentRegistration;
 use App\InventoryEntryRegistration;
+use App\InventoryExitRegistration;
 use App\InventoryInitialMaterialization;
 use App\InventoryLiftingCapture;
 use App\InventoryLiftingReview;
@@ -15,22 +16,201 @@ use App\MaintenanceServiceStatus;
 use App\MaterialType;
 use App\Models\Client;
 use App\Models\InventoryMovement;
+use App\Models\MaintenanceActivityConcept;
 use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\MaintenanceServiceSupervisor;
+use App\Models\MaintenanceUnit;
 use App\Models\Material;
 use App\Models\Plant;
 use App\Models\ServiceMaterialBalance;
 use App\Models\User;
+use App\ReportFrequency;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\DatabaseTestCase;
 
 class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
 {
+    public static function backdatedMovementTypes(): array
+    {
+        return ['entrada' => ['entry'], 'salida' => ['exit'], 'ajuste positivo' => ['adjustment_in'], 'ajuste negativo' => ['adjustment_out']];
+    }
+
+    #[DataProvider('backdatedMovementTypes')]
+    public function test_backdated_operations_are_rejected_without_partial_writes(string $type): void
+    {
+        $material = Material::factory()->create();
+        [$service, , $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']]);
+        $entry = app(InventoryEntryRegistration::class)->register($manager, $service->id, $material->id, '10.000', '2026-12-14');
+        $activity = $service->activities()->create([
+            'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+            'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+            'responsible_id' => $manager->id, 'origin' => 'unprogrammed', 'status' => 'pending',
+            'created_by' => $manager->id, 'updated_by' => $manager->id,
+        ]);
+
+        try {
+            match ($type) {
+                'entry' => app(InventoryEntryRegistration::class)->register($manager, $service->id, $material->id, '1.000', '2026-12-13'),
+                'exit' => app(InventoryExitRegistration::class)->register($manager, $service->id, $activity->id, $material->id, '1.000', '2026-12-13'),
+                default => app(InventoryAdjustmentRegistration::class)->register($manager, $service->id, $material->id, $type, '1.000', '2026-12-13', 'Conteo'),
+            };
+            $this->fail('Se esperaba un rechazo cronológico.');
+        } catch (ValidationException $exception) {
+            $this->assertStringContainsString('14/12/2026', $exception->errors()['effective_date'][0]);
+        }
+
+        $this->assertSame('110.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->firstOrFail()->quantity);
+        $this->assertSame('100.000', $entry->fresh()->balance_before);
+        $this->assertSame('110.000', $entry->fresh()->balance_after);
+        $this->assertDatabaseCount('inventory_movements', 2);
+    }
+
+    public function test_same_day_and_later_entries_are_allowed_and_other_materials_and_services_are_independent(): void
+    {
+        $material = Material::factory()->create();
+        $other = Material::factory()->create();
+        [$service, , $manager] = $this->serviceWithAppliedInitial([[$material, '100.000'], [$other, '20.000']]);
+        [$secondService, , $secondManager] = $this->serviceWithAppliedInitial([[$material, '30.000']]);
+        $registration = app(InventoryEntryRegistration::class);
+        $registration->register($manager, $service->id, $material->id, '1.000', '2026-12-14');
+        $same = $registration->register($manager, $service->id, $material->id, '2.000', '2026-12-14');
+        $later = $registration->register($manager, $service->id, $material->id, '3.000', '2026-12-15');
+        $independentMaterial = $registration->register($manager, $service->id, $other->id, '4.000', '2026-12-11');
+        $independentService = $registration->register($secondManager, $secondService->id, $material->id, '5.000', '2026-12-11');
+
+        $this->assertSame('101.000', $same->balance_before);
+        $this->assertSame('106.000', $later->balance_after);
+        $this->assertSame('24.000', $independentMaterial->balance_after);
+        $this->assertSame('35.000', $independentService->balance_after);
+        $this->assertRejected(fn () => $registration->register($manager, $service->id, $other->id, '1.000', '2026-12-09'), 'effective_date');
+    }
+
+    public function test_initial_movement_establishes_the_minimum_date_within_the_first_period(): void
+    {
+        $material = Material::factory()->create();
+        [$service, , $manager] = $this->serviceWithAppliedInitial([[$material, '10.000']], countedAt: '2026-12-12');
+
+        $this->assertRejected(fn () => app(InventoryEntryRegistration::class)->register($manager, $service->id, $material->id, '1.000', '2026-12-11'), 'effective_date');
+        $this->assertSame('10.000', $service->serviceMaterialBalances()->sole()->quantity);
+        $this->assertDatabaseCount('inventory_movements', 1);
+    }
+
+    public function test_chronological_november_and_december_entries_show_operational_balance_and_snapshot_continuity(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00', config('app.timezone')));
+        $material = Material::factory()->create();
+        [$service, $november, $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']], '2026-11-01', '2026-11-30', frequency: ReportFrequency::Monthly);
+        $december = MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-01', 'end_date' => '2026-12-31']);
+        $registration = app(InventoryEntryRegistration::class);
+        $novemberEntry = $registration->register($manager, $service->id, $material->id, '20.000', '2026-11-10');
+        $decemberEntry = $registration->register($manager, $service->id, $material->id, '10.000', '2026-12-05');
+
+        $this->assertSame('100.000', $novemberEntry->balance_before);
+        $this->assertSame('120.000', $novemberEntry->balance_after);
+        $this->assertSame('120.000', $decemberEntry->balance_before);
+        $this->assertSame('130.000', $decemberEntry->balance_after);
+        $this->assertSame('130.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->firstOrFail()->quantity);
+        $consolidation = app(MaintenancePeriodInventoryConsolidation::class);
+        $preview = array_values($consolidation->calculate($manager, $november->id))[0];
+        $this->assertSame('120.000', $preview['final_quantity']);
+        $this->assertRejected(fn () => $consolidation->calculate($manager, $december->id), 'period');
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+
+        // Approval is not implemented; setting the state is an isolated test fixture only.
+        $november->update(['status' => MaintenancePeriodStatus::Approved, 'approved_at' => now()]);
+        $snapshot = $consolidation->materialize($manager, $november->id);
+        $decemberPreview = array_values($consolidation->calculate($manager, $december->id))[0];
+        $this->assertSame('120.000', $snapshot->lines()->sole()->final_quantity);
+        $this->assertSame('120.000', $decemberPreview['initial_quantity']);
+        $this->assertSame('10.000', $decemberPreview['entries_quantity']);
+        $this->assertSame('130.000', $decemberPreview['final_quantity']);
+    }
+
+    public function test_backdated_november_entry_after_december_entry_is_rejected_without_corrupting_the_chain(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00', config('app.timezone')));
+        $material = Material::factory()->create();
+        [$service, $november, $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']], '2026-11-01', '2026-11-30', frequency: ReportFrequency::Monthly);
+        $december = MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-01', 'end_date' => '2026-12-31']);
+        $registration = app(InventoryEntryRegistration::class);
+        $decemberEntry = $registration->register($manager, $service->id, $material->id, '10.000', '2026-12-05');
+        $this->assertRejected(fn () => $registration->register($manager, $service->id, $material->id, '20.000', '2026-11-10'), 'effective_date');
+
+        $this->assertSame('100.000', $decemberEntry->balance_before);
+        $this->assertSame('110.000', $decemberEntry->balance_after);
+        $this->assertSame('110.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->firstOrFail()->quantity);
+        $consolidation = app(MaintenancePeriodInventoryConsolidation::class);
+        $this->assertSame('100.000', array_values($consolidation->calculate($manager, $november->id))[0]['final_quantity']);
+        $this->assertRejectedWithMessage(fn () => $consolidation->calculate($manager, $december->id), 'Falta un corte definitivo anterior del mismo Servicio; no se puede continuar la cadena.');
+        $this->assertDatabaseCount('inventory_movements', 2);
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+    }
+
+    public function test_backdated_entry_within_november_is_rejected_and_preview_remains_valid(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00', config('app.timezone')));
+        $material = Material::factory()->create();
+        [$service, $november, $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']], '2026-11-01', '2026-11-30', frequency: ReportFrequency::Monthly);
+        $registration = app(InventoryEntryRegistration::class);
+        $later = $registration->register($manager, $service->id, $material->id, '10.000', '2026-11-20');
+        $this->assertRejected(fn () => $registration->register($manager, $service->id, $material->id, '20.000', '2026-11-10'), 'effective_date');
+
+        $this->assertSame('100.000', $later->balance_before);
+        $this->assertSame('110.000', array_values(app(MaintenancePeriodInventoryConsolidation::class)->calculate($manager, $november->id))[0]['final_quantity']);
+        $this->assertDatabaseCount('inventory_movements', 2);
+    }
+
+    public function test_initial_lifting_dated_after_first_period_cannot_be_materialized(): void
+    {
+        $this->travelTo(CarbonImmutable::parse('2026-12-31 12:00:00', config('app.timezone')));
+        $material = Material::factory()->create();
+        [$service, , $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']], '2026-11-01', '2026-11-30', '2026-12-02', ReportFrequency::Monthly, false);
+        $this->assertSame('blocked', app(InventoryInitialMaterialization::class)->status($manager, $service->id)['state']);
+        $this->assertRejected(fn () => app(InventoryInitialMaterialization::class)->materialize($manager, $service->id), 'inventory_materialization');
+        $this->assertDatabaseCount('inventory_movements', 0);
+        $this->assertDatabaseCount('service_material_balances', 0);
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+    }
+
+    public static function subsequentInventoryOperations(): array
+    {
+        return ['salida' => ['exit'], 'ajuste' => ['adjustment'], 'material nuevo' => ['new_material']];
+    }
+
+    #[DataProvider('subsequentInventoryOperations')]
+    public function test_initial_materialization_remains_applied_after_valid_subsequent_operations(string $operation): void
+    {
+        $material = Material::factory()->create();
+        [$service, , $manager] = $this->serviceWithAppliedInitial([[$material, '100.000']]);
+        if ($operation === 'exit') {
+            $activity = $service->activities()->create([
+                'maintenance_activity_concept_id' => MaintenanceActivityConcept::factory()->create()->id,
+                'maintenance_unit_id' => MaintenanceUnit::factory()->create()->id,
+                'responsible_id' => $manager->id, 'origin' => 'unprogrammed', 'status' => 'pending',
+                'created_by' => $manager->id, 'updated_by' => $manager->id,
+            ]);
+            app(InventoryExitRegistration::class)->register($manager, $service->id, $activity->id, $material->id, '5.000', '2026-12-12');
+        } elseif ($operation === 'adjustment') {
+            app(InventoryAdjustmentRegistration::class)->register($manager, $service->id, $material->id, 'adjustment_in', '5.000', '2026-12-12', 'Conteo físico');
+        } else {
+            $new = Material::factory()->create();
+            app(InventoryEntryRegistration::class)->register($manager, $service->id, $new->id, '5.000', '2026-12-12');
+        }
+
+        $state = app(InventoryInitialMaterialization::class)->status($manager, $service->id);
+        $this->assertSame('applied', $state['state']);
+        $this->assertSame('applied', app(InventoryInitialMaterialization::class)->materialize($manager, $service->id)['state']);
+        $entry = app(InventoryEntryRegistration::class)->register($manager, $service->id, $material->id, '1.000', '2026-12-13');
+        $this->assertSame('1.000', $entry->quantity);
+        $this->assertDatabaseCount('inventory_movements', 3);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -391,8 +571,9 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
     /** @param array<int, array{0: Material, 1: string}> $materials
      * @return array{MaintenanceService, MaintenancePeriod, User, User}
      */
-    private function serviceWithAppliedInitial(array $materials): array
+    private function serviceWithAppliedInitial(array $materials, string $start = '2026-12-10', string $end = '2026-12-16', ?string $countedAt = null, ReportFrequency $frequency = ReportFrequency::Weekly, bool $materialize = true): array
     {
+        $countedAt ??= $start;
         $supervisor = User::factory()->create();
         $supervisor->assignRole('Supervisor');
         $manager = User::factory()->create();
@@ -400,22 +581,25 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
         $client = Client::factory()->create(['active' => true]);
         $plant = Plant::factory()->for($client)->create(['active' => true]);
         $service = MaintenanceService::factory()->for($plant)->create([
-            'status' => MaintenanceServiceStatus::Active, 'start_date' => '2026-12-10', 'end_date' => null,
+            'status' => MaintenanceServiceStatus::Active, 'start_date' => $start, 'end_date' => null,
+            'report_frequency' => $frequency,
         ]);
         MaintenanceServiceSupervisor::factory()->for($service, 'service')->forSupervisor($supervisor)->create([
-            'start_date' => '2026-12-10', 'end_date' => null, 'active' => true,
+            'start_date' => $start, 'end_date' => null, 'active' => true,
         ]);
         $period = MaintenancePeriod::factory()->for($service, 'service')->create([
-            'start_date' => '2026-12-10', 'end_date' => '2026-12-16', 'status' => MaintenancePeriodStatus::Open,
+            'start_date' => $start, 'end_date' => $end, 'status' => MaintenancePeriodStatus::Open,
         ]);
         $capture = app(InventoryLiftingCapture::class);
-        $lifting = $capture->createDraft($supervisor, $service->getKey(), ['counted_at' => '2026-12-10', 'observations' => null, 'lines' => []]);
+        $lifting = $capture->createDraft($supervisor, $service->getKey(), ['counted_at' => $countedAt, 'observations' => null, 'lines' => []]);
         $lifting = $capture->submit($supervisor, $service->getKey(), $lifting->getKey(), 1, 1, [
-            'counted_at' => '2026-12-10', 'observations' => null,
+            'counted_at' => $countedAt, 'observations' => null,
             'lines' => array_map(fn (array $row): array => ['material_id' => $row[0]->getKey(), 'quantity' => $row[1], 'observations' => null], $materials),
         ]);
         app(InventoryLiftingReview::class)->approve($manager, $lifting->getKey(), 1);
-        app(InventoryInitialMaterialization::class)->materialize($manager, $service->getKey());
+        if ($materialize) {
+            app(InventoryInitialMaterialization::class)->materialize($manager, $service->getKey());
+        }
 
         return [$service, $period, $manager, $supervisor];
     }
@@ -445,6 +629,16 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
             $this->fail('Expected validation rejection.');
         } catch (ValidationException $exception) {
             $this->assertArrayHasKey($field, $exception->errors());
+        }
+    }
+
+    private function assertRejectedWithMessage(callable $operation, string $message): void
+    {
+        try {
+            $operation();
+            $this->fail('Expected validation rejection.');
+        } catch (ValidationException $exception) {
+            $this->assertSame($message, $exception->errors()['period'][0]);
         }
     }
 }
