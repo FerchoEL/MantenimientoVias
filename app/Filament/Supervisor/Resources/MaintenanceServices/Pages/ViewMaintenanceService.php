@@ -14,6 +14,7 @@ class ViewMaintenanceService extends ViewRecord
     protected function getHeaderActions(): array
     {
         return [
+            \App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource::reviewPeriodInventoryAction(),
             \App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource::submitPeriodAction(),
             Action::make('captureActivities')->label('Registrar actividad')
                 ->visible(fn (MaintenanceService $record): bool => auth()->user()?->can('operate', [$record, 'maintenance.activity.create']) ?? false)

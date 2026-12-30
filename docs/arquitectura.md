@@ -532,3 +532,14 @@ propuesta bajo el bloqueo del Servicio. Para `none` recibe fechas manuales.
 Las fechas persistidas no son editables mediante el modelo. No se añade creación
 al iniciar el Servicio ni al enviar un Periodo; se conserva la apertura ya
 existente de MV-030-A durante la captura de actividades.
+
+### Consulta del inventario por Periodo
+
+El detalle del Servicio ofrece una consulta de solo lectura a usuarios con
+`maintenance.inventory.view` y acceso autorizado al Servicio. Para Periodos
+abiertos utiliza `MaintenancePeriodInventoryConsolidation::calculate()`; el
+resultado es provisional y puede cambiar. Para Periodos aprobados o cerrados
+solo presenta un snapshot definitivo ya existente. No reconstruye cortes ni
+utiliza los saldos actuales como histórico; si falta un corte anterior comunica
+el bloqueo de continuidad. La consulta no modifica el envío MV-081 ni
+materializa MV-074. La aprobación de Periodos continúa pendiente.

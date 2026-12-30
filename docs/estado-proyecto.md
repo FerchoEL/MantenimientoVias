@@ -3206,3 +3206,16 @@ Suite SQLite en memoria: 796 pruebas, 773 aprobadas, 23 omitidas, ninguna fallid
 y 4.669 aserciones. La nueva prueba de concurrencia con fechas distintas, junto a
 las demás pruebas InnoDB, queda pendiente de ejecución en MariaDB aislada. No se
 ejecutaron migraciones ni seeders operativos y no se modificaron datos reales.
+
+## Consulta de inventario por Periodo — 2026-12-29
+
+El detalle del Servicio permite consultar el cálculo provisional de un Periodo
+abierto y los snapshots definitivos existentes de Periodos aprobados o cerrados,
+con permiso de consulta y acceso al Servicio. No modifica MV-081 ni materializa
+cortes. Las pruebas dirigidas de consolidación, ciclo de Periodos y panel
+Supervisor aprobaron en SQLite en memoria: 120 pruebas y 554 aserciones.
+La suite completa en SQLite en memoria terminó con código 0: 803 pruebas,
+780 aprobadas, 23 omitidas, ninguna fallida y 4.710 aserciones. Las omisiones
+requieren MariaDB aislada; la validación visual permanece pendiente. El esquema
+y los roles de prueba se prepararon únicamente en SQLite en memoria; no se
+ejecutaron migraciones ni seeders en MariaDB operativa.

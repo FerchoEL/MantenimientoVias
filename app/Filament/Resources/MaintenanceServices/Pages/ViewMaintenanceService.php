@@ -21,6 +21,7 @@ class ViewMaintenanceService extends ViewRecord
             MaintenanceServiceResource::workProgramHistoryPdfAction(),
             MaintenanceServiceResource::inventoryLiftingReviewAction(),
             MaintenanceServiceResource::openPeriodAction(),
+            MaintenanceServiceResource::reviewPeriodInventoryAction(),
             MaintenanceServiceResource::submitPeriodAction(),
             EditAction::make(),
         ];

@@ -2,6 +2,8 @@
 
 namespace Tests\Feature;
 
+use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService as AdminViewMaintenanceService;
+use App\Filament\Supervisor\Resources\MaintenanceServices\Pages\ViewMaintenanceService as SupervisorViewMaintenanceService;
 use App\InventoryAdjustmentRegistration;
 use App\InventoryEntryRegistration;
 use App\InventoryExitRegistration;
@@ -29,13 +31,137 @@ use App\ReportFrequency;
 use Brick\Math\BigDecimal;
 use Carbon\CarbonImmutable;
 use Database\Seeders\RolePermissionSeeder;
+use Filament\Facades\Filament;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Validation\ValidationException;
+use Livewire\Livewire;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\DatabaseTestCase;
 
 class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
 {
+    public function test_supervisor_views_provisional_inventory_without_changing_accounting(): void
+    {
+        $material = Material::factory()->create(['code' => 'KP-TEST']);
+        $untouched = Material::factory()->create(['code' => 'KP-SIN-MOV']);
+        [$service, $period, $manager, $supervisor] = $this->serviceWithAppliedInitial([[$material, '100.000'], [$untouched, '8.000']]);
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::Entry, '12.000');
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::Exit, '4.000');
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::AdjustmentIn, '2.000');
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::AdjustmentOut, '1.000');
+        $new = Material::factory()->create(['code' => 'KP-NUEVO']);
+        app(InventoryEntryRegistration::class)->register($manager, $service->id, $new->id, '3.000', '2026-12-12');
+        $movements = InventoryMovement::query()->count();
+        $balances = $service->serviceMaterialBalances()->orderBy('id')->pluck('quantity', 'id')->all();
+
+        $this->actingAs($supervisor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        $component = Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
+            ->assertActionVisible('reviewPeriodInventory')
+            ->mountAction('reviewPeriodInventory')
+            ->assertActionMounted('reviewPeriodInventory')
+            ->set('mountedActions.0.data.period_id', $period->id);
+        $html = $component->instance()->getSchema('mountedActionSchema0')->toHtml();
+        foreach (['Provisional', 'KP-TEST', 'KP-SIN-MOV', 'KP-NUEVO', '100.000', '12.000', '4.000', '2.000', '1.000', '109.000'] as $expected) {
+            $this->assertStringContainsString($expected, $html);
+        }
+        $this->assertMatchesRegularExpression('/KP-TEST.*?100\.000.*?12\.000.*?4\.000.*?2\.000.*?1\.000.*?109\.000/s', $html);
+        $this->assertMatchesRegularExpression('/KP-NUEVO.*?0\.000.*?3\.000.*?0\.000.*?0\.000.*?0\.000.*?3\.000/s', $html);
+
+        $this->assertSame($movements, InventoryMovement::query()->count());
+        $this->assertSame($balances, $service->serviceMaterialBalances()->orderBy('id')->pluck('quantity', 'id')->all());
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+        $this->assertSame(MaintenancePeriodStatus::Open, $period->fresh()->status);
+    }
+
+    public function test_inventory_modal_rejects_foreign_period_and_explains_missing_previous_snapshot(): void
+    {
+        [$service, $first, , $supervisor] = $this->serviceWithAppliedInitial([[Material::factory()->create(), '1.000']]);
+        [$other, $foreign] = $this->serviceWithAppliedInitial([[Material::factory()->create(), '2.000']]);
+        $later = MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-17', 'end_date' => '2026-12-23']);
+        $this->actingAs($supervisor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+
+        $component = Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
+            ->mountAction('reviewPeriodInventory');
+        $options = $component->instance()->getSchema('mountedActionSchema0')->getComponent('period_id')->getOptions();
+        $this->assertArrayHasKey($first->id, $options);
+        $this->assertArrayHasKey($later->id, $options);
+        $this->assertArrayNotHasKey($foreign->id, $options);
+        $component->set('mountedActions.0.data.period_id', $foreign->id);
+        $this->assertStringContainsString('Seleccione un Periodo válido de este Servicio.', $component->instance()->getSchema('mountedActionSchema0')->toHtml());
+        $component->set('mountedActions.0.data.period_id', $later->id);
+        $this->assertStringContainsString('Falta un corte definitivo anterior', $component->instance()->getSchema('mountedActionSchema0')->toHtml());
+        $this->assertDatabaseCount('maintenance_period_inventories', 0);
+    }
+
+    public function test_supervisor_without_assignment_cannot_view_service_inventory(): void
+    {
+        [$service] = $this->serviceWithAppliedInitial([[Material::factory()->create(), '1.000']]);
+        $outsider = User::factory()->create()->assignRole('Supervisor');
+        $this->actingAs($outsider);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])->assertNotFound();
+    }
+
+    public function test_inconsistent_movements_show_the_domain_error_without_a_technical_exception(): void
+    {
+        $material = Material::factory()->create();
+        [$service, $period, $manager, $supervisor] = $this->serviceWithAppliedInitial([[$material, '10.000']]);
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::Entry, '1.000', '2026-12-13');
+        $this->addMovement($period, $service, $material, $manager, InventoryMovementType::Entry, '2.000', '2026-12-12');
+        $this->actingAs($supervisor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        $component = Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
+            ->mountAction('reviewPeriodInventory')->set('mountedActions.0.data.period_id', $period->id);
+        $html = $component->instance()->getSchema('mountedActionSchema0')->toHtml();
+        $this->assertStringContainsString('La secuencia de saldos de los movimientos no coincide', $html);
+        $this->assertStringNotContainsString('ValidationException', $html);
+    }
+
+    public function test_inventory_permission_is_required_even_when_service_is_visible(): void
+    {
+        [$service, , , $supervisor] = $this->serviceWithAppliedInitial([[Material::factory()->create(), '1.000']]);
+        $supervisor->roles()->first()->revokePermissionTo('maintenance.inventory.view');
+        $this->actingAs($supervisor);
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        Livewire::test(SupervisorViewMaintenanceService::class, ['record' => $service->id])
+            ->assertActionHidden('reviewPeriodInventory');
+    }
+
+    public function test_admin_and_chief_can_open_inventory_review(): void
+    {
+        [$service, $period, $manager] = $this->serviceWithAppliedInitial([[Material::factory()->create(), '1.000']]);
+        $admin = User::factory()->create()->assignRole('Administrador');
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        foreach ([$manager, $admin] as $actor) {
+            $this->actingAs($actor);
+            $component = Livewire::test(AdminViewMaintenanceService::class, ['record' => $service->id])
+                ->assertActionVisible('reviewPeriodInventory')->mountAction('reviewPeriodInventory')
+                ->set('mountedActions.0.data.period_id', $period->id);
+            $this->assertStringContainsString('Provisional', $component->instance()->getSchema('mountedActionSchema0')->toHtml());
+        }
+    }
+
+    public function test_approved_period_displays_only_its_existing_historical_snapshot(): void
+    {
+        $material = Material::factory()->create(['code' => 'KP-HIST']);
+        [$service, $period, $manager] = $this->serviceWithAppliedInitial([[$material, '9.000']]);
+        $period->update(['status' => MaintenancePeriodStatus::Approved, 'approved_at' => now()]);
+        $this->actingAs($manager);
+        Filament::setCurrentPanel(Filament::getPanel('admin'));
+        $component = Livewire::test(AdminViewMaintenanceService::class, ['record' => $service->id])
+            ->mountAction('reviewPeriodInventory')->set('mountedActions.0.data.period_id', $period->id);
+        $this->assertStringContainsString('No hay un corte histórico definitivo disponible', $component->instance()->getSchema('mountedActionSchema0')->toHtml());
+        app(MaintenancePeriodInventoryConsolidation::class)->materialize($manager, $period->id);
+        $component = Livewire::test(AdminViewMaintenanceService::class, ['record' => $service->id])
+            ->mountAction('reviewPeriodInventory')->set('mountedActions.0.data.period_id', $period->id);
+        $html = $component->instance()->getSchema('mountedActionSchema0')->toHtml();
+        $this->assertStringContainsString('Histórico definitivo', $html);
+        $this->assertStringContainsString('KP-HIST', $html);
+        $this->assertStringContainsString('9.000', $html);
+    }
+
     public static function backdatedMovementTypes(): array
     {
         return ['entrada' => ['entry'], 'salida' => ['exit'], 'ajuste positivo' => ['adjustment_in'], 'ajuste negativo' => ['adjustment_out']];
@@ -616,6 +742,7 @@ class MaintenancePeriodInventoryConsolidationTest extends DatabaseTestCase
             'service_material_balance_id' => $balance->getKey(), 'maintenance_period_id' => $period->getKey(),
             'type' => $type, 'quantity' => $amount->__toString(), 'balance_before' => $before->__toString(),
             'balance_after' => $after->__toString(), 'occurred_at' => $date.' 00:00:00', 'performed_by' => $actor->getKey(),
+            'reason' => in_array($type, [InventoryMovementType::AdjustmentIn, InventoryMovementType::AdjustmentOut], true) ? 'Conteo físico' : null,
         ]);
         $balance->update(['quantity' => $after->__toString()]);
 

@@ -21,6 +21,7 @@ use App\Filament\Resources\MaintenanceServices\Tables\MaintenanceServicesTable;
 use App\InventoryEntryRegistration;
 use App\InventoryExitRegistration;
 use App\InventoryLiftingReview;
+use App\MaintenancePeriodInventoryConsolidation;
 use App\MaintenancePeriodLifecycle;
 use App\MaintenancePeriodStatus;
 use App\MaintenanceServiceStatus;
@@ -29,6 +30,7 @@ use App\Models\MaintenancePeriod;
 use App\Models\MaintenanceService;
 use App\Models\Material;
 use App\Models\ServiceMaterialBalance;
+use App\Models\User;
 use App\ReportFrequency;
 use BackedEnum;
 use Filament\Actions\Action;
@@ -41,12 +43,15 @@ use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Resource;
 use Filament\Schemas\Components\Utilities\Get;
+use Filament\Schemas\Components\View;
 use Filament\Schemas\Schema;
 use Filament\Support\Icons\Heroicon;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class MaintenanceServiceResource extends Resource
 {
@@ -184,6 +189,81 @@ class MaintenanceServiceResource extends Resource
                 app(MaintenancePeriodLifecycle::class)->submit(auth()->user(), $record->id, (int) $data['period_id']);
                 Notification::make()->title('Periodo enviado a revisión')->success()->send();
             });
+    }
+
+    public static function reviewPeriodInventoryAction(): Action
+    {
+        return Action::make('reviewPeriodInventory')
+            ->label('Revisar inventario del Periodo')
+            ->icon(Heroicon::OutlinedClipboardDocumentList)
+            ->visible(fn (MaintenanceService $record): bool => (auth()->user()?->can('maintenance.inventory.view') ?? false)
+                && (auth()->user()?->can('view', $record) ?? false))
+            ->authorize(fn (MaintenanceService $record): bool => (auth()->user()?->can('maintenance.inventory.view') ?? false)
+                && (auth()->user()?->can('view', $record) ?? false))
+            ->modalHeading('Inventario del Periodo')
+            ->modalWidth('7xl')
+            ->modalSubmitAction(false)
+            ->modalCancelActionLabel('Cerrar')
+            ->action(fn (): null => null)
+            ->schema([
+                Select::make('period_id')->label('Periodo')->live()
+                    ->options(function (MaintenanceService $record): array {
+                        static::authorizePeriodInventory($record);
+
+                        return $record->periods()->orderBy('start_date')->get()->mapWithKeys(fn (MaintenancePeriod $period): array => [
+                            $period->getKey() => $period->start_date->format('d/m/Y').' – '.$period->end_date->format('d/m/Y'),
+                        ])->all();
+                    }),
+                View::make('filament.resources.maintenance-services.period-inventory-summary')
+                    ->viewData(fn (MaintenanceService $record, Get $get): array => ['summary' => static::periodInventorySummary($record, $get('period_id'))]),
+            ]);
+    }
+
+    private static function authorizePeriodInventory(MaintenanceService $record): User
+    {
+        $actor = User::query()->findOrFail(auth()->id());
+        Gate::forUser($actor)->authorize('maintenance.inventory.view');
+        Gate::forUser($actor)->authorize('view', $record);
+
+        return $actor;
+    }
+
+    private static function periodInventorySummary(MaintenanceService $record, mixed $periodId): array
+    {
+        $actor = static::authorizePeriodInventory($record);
+        if (blank($periodId)) {
+            return ['service' => $record->name];
+        }
+
+        if ((! is_int($periodId) && ! is_string($periodId)) || ! ctype_digit((string) $periodId)) {
+            return ['service' => $record->name, 'error' => 'Seleccione un Periodo válido de este Servicio.'];
+        }
+
+        $period = $record->periods()->whereKey($periodId)->first();
+        if ($period === null) {
+            return ['service' => $record->name, 'error' => 'Seleccione un Periodo válido de este Servicio.'];
+        }
+
+        $summary = ['service' => $record->name, 'period' => $period];
+        try {
+            if ($period->status === MaintenancePeriodStatus::Open) {
+                $summary['kind'] = 'Provisional';
+                $summary['lines'] = app(MaintenancePeriodInventoryConsolidation::class)->calculate($actor, $period->getKey());
+            } elseif (in_array($period->status, [MaintenancePeriodStatus::Approved, MaintenancePeriodStatus::Closed], true)
+                && ($inventory = $period->inventory()->with('lines')->first()) !== null) {
+                $summary['kind'] = 'Histórico definitivo';
+                $summary['lines'] = $inventory->lines->toArray();
+            } else {
+                $summary['error'] = 'No hay un corte histórico definitivo disponible para este Periodo.';
+            }
+        } catch (ValidationException $exception) {
+            $summary['error'] = collect($exception->errors())->flatten()->first();
+        } catch (Throwable $exception) {
+            report($exception);
+            $summary['error'] = 'No fue posible consultar el inventario del Periodo. Inténtelo nuevamente.';
+        }
+
+        return $summary;
     }
 
     public static function openPeriodAction(): Action
