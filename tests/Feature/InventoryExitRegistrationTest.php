@@ -893,6 +893,31 @@ class InventoryExitRegistrationTest extends DatabaseTestCase
         ])->assertTableActionHidden('registerInventoryExit');
     }
 
+    public function test_supervisor_sees_period_and_chronology_rejections_without_partial_exits(): void
+    {
+        [$service, $material, $supervisor, , $first] = $this->materializedService('20.000');
+        $activity = $this->activity($service, $supervisor);
+        $first->update(['status' => MaintenancePeriodStatus::Submitted]);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-17', 'end_date' => '2026-12-23', 'status' => MaintenancePeriodStatus::Open]);
+        $this->register($supervisor, $service, $activity, $material, '1.000', '2026-12-20');
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        $action = TestAction::make('registerInventoryExit')->table();
+        $manager = Livewire::test(InventoryExitsRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class]);
+        $manager->callAction($action, ['activity_id' => $activity->id, 'material_id' => $material->id, 'quantity' => '1.000', 'effective_date' => '2026-12-11'])
+            ->assertNotified('La fecha debe pertenecer a un Periodo abierto. Un Periodo enviado a revisión no admite movimientos.');
+        $this->assertSame('19.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $manager->set('mountedActions.0.data.effective_date', '2026-12-19')->call('callMountedAction')
+            ->assertNotified('La fecha mínima permitida para este material es 20/12/2026.');
+        $this->assertSame('19.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $manager->set('mountedActions.0.data.effective_date', '2026-12-21')->call('callMountedAction')
+            ->assertNotified('La salida de material se registró correctamente.');
+        $this->assertSame('18.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(3, $service->inventoryMovements()->count());
+    }
+
     private function register(
         User $actor,
         MaintenanceService $service,

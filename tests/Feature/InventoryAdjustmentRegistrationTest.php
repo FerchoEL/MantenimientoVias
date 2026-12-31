@@ -351,6 +351,24 @@ class InventoryAdjustmentRegistrationTest extends DatabaseTestCase
             ->assertCanSeeTableRecords([$movement]);
     }
 
+    public function test_adjustment_form_shows_period_and_chronology_errors_without_changing_balance(): void
+    {
+        [$service, $material, , $reviewer, $first] = $this->materializedService('20.000');
+        $first->update(['status' => MaintenancePeriodStatus::Submitted]);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-17', 'end_date' => '2026-12-23', 'status' => MaintenancePeriodStatus::Open]);
+        $this->register($reviewer, $service, $material, InventoryMovementType::AdjustmentIn->value, '1.000', '2026-12-20');
+        $this->actingAs($reviewer, 'web');
+        $manager = Livewire::test(InventoryAdjustmentsRelationManager::class, ['ownerRecord' => $service, 'pageClass' => AdminViewMaintenanceService::class]);
+        $manager->callAction(TestAction::make('registerInventoryAdjustment')->table(), [
+            'material_id' => $material->id, 'type' => InventoryMovementType::AdjustmentIn->value,
+            'quantity' => '1.000', 'effective_date' => '2026-12-11', 'reason' => 'Conteo',
+        ])->assertNotified('La fecha debe pertenecer a un Periodo abierto. Un Periodo enviado a revisión no admite movimientos.');
+        $manager->set('mountedActions.0.data.effective_date', '2026-12-19')->call('callMountedAction')
+            ->assertNotified('La fecha mínima permitida para este material es 20/12/2026.');
+        $this->assertSame('21.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+    }
+
     private function register(
         User $actor,
         MaintenanceService $service,

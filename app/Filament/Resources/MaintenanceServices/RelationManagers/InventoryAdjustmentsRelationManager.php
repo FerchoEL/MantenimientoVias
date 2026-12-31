@@ -2,6 +2,7 @@
 
 namespace App\Filament\Resources\MaintenanceServices\RelationManagers;
 
+use App\Filament\Resources\MaintenanceServices\MaintenanceServiceResource;
 use App\Filament\Resources\MaintenanceServices\Pages\EditMaintenanceService;
 use App\Filament\Resources\MaintenanceServices\Pages\ViewMaintenanceService;
 use App\InventoryAdjustmentRegistration;
@@ -26,6 +27,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Validation\ValidationException;
 
 class InventoryAdjustmentsRelationManager extends RelationManager
 {
@@ -164,16 +166,21 @@ class InventoryAdjustmentsRelationManager extends RelationManager
                     ->maxLength(65535)
                     ->columnSpanFull(),
             ])
-            ->action(function (array $data) use ($service): void {
-                app(InventoryAdjustmentRegistration::class)->register(
-                    auth()->user(),
-                    (int) $service->getKey(),
-                    (int) $data['material_id'],
-                    (string) $data['type'],
-                    (string) $data['quantity'],
-                    (string) $data['effective_date'],
-                    (string) $data['reason'],
-                );
+            ->action(function (array $data, Action $action) use ($service): void {
+                try {
+                    app(InventoryAdjustmentRegistration::class)->register(
+                        auth()->user(),
+                        (int) $service->getKey(),
+                        (int) $data['material_id'],
+                        (string) $data['type'],
+                        (string) $data['quantity'],
+                        (string) $data['effective_date'],
+                        (string) $data['reason'],
+                    );
+                } catch (ValidationException $exception) {
+                    MaintenanceServiceResource::notifyInventoryValidation($exception);
+                    $action->halt();
+                }
 
                 Notification::make()->title('El ajuste de inventario se registró correctamente.')->success()->send();
             });

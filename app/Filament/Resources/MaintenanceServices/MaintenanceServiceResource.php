@@ -409,15 +409,20 @@ class MaintenanceServiceResource extends Resource
                     ->maxLength(65535)
                     ->columnSpanFull(),
             ])
-            ->action(function (array $data) use ($service): void {
-                app(InventoryEntryRegistration::class)->register(
-                    auth()->user(),
-                    (int) $service->getKey(),
-                    (int) $data['material_id'],
-                    (string) $data['quantity'],
-                    (string) $data['effective_date'],
-                    filled($data['observations'] ?? null) ? (string) $data['observations'] : null,
-                );
+            ->action(function (array $data, Action $action) use ($service): void {
+                try {
+                    app(InventoryEntryRegistration::class)->register(
+                        auth()->user(),
+                        (int) $service->getKey(),
+                        (int) $data['material_id'],
+                        (string) $data['quantity'],
+                        (string) $data['effective_date'],
+                        filled($data['observations'] ?? null) ? (string) $data['observations'] : null,
+                    );
+                } catch (ValidationException $exception) {
+                    static::notifyInventoryValidation($exception);
+                    $action->halt();
+                }
 
                 Notification::make()->title('La entrada de material se registró correctamente.')->success()->send();
             });
@@ -506,19 +511,34 @@ class MaintenanceServiceResource extends Resource
                     ->maxLength(65535)
                     ->columnSpanFull(),
             ])
-            ->action(function (array $data) use ($service): void {
-                app(InventoryExitRegistration::class)->register(
-                    auth()->user(),
-                    (int) $service->getKey(),
-                    (int) $data['activity_id'],
-                    (int) $data['material_id'],
-                    (string) $data['quantity'],
-                    (string) $data['effective_date'],
-                    filled($data['observations'] ?? null) ? (string) $data['observations'] : null,
-                );
+            ->action(function (array $data, Action $action) use ($service): void {
+                try {
+                    app(InventoryExitRegistration::class)->register(
+                        auth()->user(),
+                        (int) $service->getKey(),
+                        (int) $data['activity_id'],
+                        (int) $data['material_id'],
+                        (string) $data['quantity'],
+                        (string) $data['effective_date'],
+                        filled($data['observations'] ?? null) ? (string) $data['observations'] : null,
+                    );
+                } catch (ValidationException $exception) {
+                    static::notifyInventoryValidation($exception);
+                    $action->halt();
+                }
 
                 Notification::make()->title('La salida de material se registró correctamente.')->success()->send();
             });
+    }
+
+    public static function notifyInventoryValidation(ValidationException $exception): void
+    {
+        $message = collect($exception->errors())->flatten()->first();
+        if (is_string($message) && str_starts_with($message, 'La fecha debe pertenecer a un Periodo abierto existente del Servicio.')) {
+            $message = 'La fecha debe pertenecer a un Periodo abierto. Un Periodo enviado a revisión no admite movimientos.';
+        }
+
+        Notification::make()->title($message)->danger()->send();
     }
 
     /** @return Builder<MaintenanceActivity> */

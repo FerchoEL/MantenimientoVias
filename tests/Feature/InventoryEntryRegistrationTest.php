@@ -472,6 +472,49 @@ class InventoryEntryRegistrationTest extends DatabaseTestCase
         $this->assertSame('21.250', $service->serviceMaterialBalances()->where('material_id', $material->getKey())->value('quantity'));
     }
 
+    public function test_supervisor_sees_period_and_chronology_rejections_without_partial_entries(): void
+    {
+        [$service, $material, $supervisor, , $first] = $this->materializedService('20.000');
+        $first->update(['status' => MaintenancePeriodStatus::Submitted]);
+        MaintenancePeriod::factory()->for($service, 'service')->create(['start_date' => '2026-12-17', 'end_date' => '2026-12-23', 'status' => MaintenancePeriodStatus::Open]);
+        app(InventoryEntryRegistration::class)->register($supervisor, $service->id, $material->id, '1.000', '2026-12-20');
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        $action = TestAction::make('registerInventoryEntry')->table();
+        $manager = Livewire::test(InventoryEntriesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class]);
+        $manager->callAction($action, ['material_id' => $material->id, 'quantity' => '1.000', 'effective_date' => '2026-12-11'])
+            ->assertNotified('La fecha debe pertenecer a un Periodo abierto. Un Periodo enviado a revisión no admite movimientos.');
+        $this->assertSame('21.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $manager->set('mountedActions.0.data.effective_date', '2026-12-19')->call('callMountedAction')
+            ->assertNotified('La fecha mínima permitida para este material es 20/12/2026.');
+        $this->assertSame('21.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(2, $service->inventoryMovements()->count());
+        $manager->set('mountedActions.0.data.effective_date', '2026-12-21')->call('callMountedAction')
+            ->assertNotified('La entrada de material se registró correctamente.');
+        $this->assertSame('22.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(3, $service->inventoryMovements()->count());
+    }
+
+    public function test_unexpected_entry_failure_is_not_disguised_as_a_validation_error(): void
+    {
+        [$service, $material, $supervisor] = $this->materializedService('20.000');
+        $this->actingAs($supervisor, 'web');
+        Filament::setCurrentPanel(Filament::getPanel('supervisor'));
+        Event::listen('eloquent.creating: '.InventoryMovement::class, fn () => throw new \RuntimeException('Falla inesperada de prueba'));
+        try {
+            Livewire::test(InventoryEntriesRelationManager::class, ['ownerRecord' => $service, 'pageClass' => SupervisorViewMaintenanceService::class])
+                ->callAction(TestAction::make('registerInventoryEntry')->table(), [
+                    'material_id' => $material->id, 'quantity' => '1.000', 'effective_date' => '2026-12-12',
+                ]);
+            $this->fail('La falla inesperada debe propagarse.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('Falla inesperada de prueba', $exception->getMessage());
+        }
+        $this->assertSame('20.000', $service->serviceMaterialBalances()->where('material_id', $material->id)->value('quantity'));
+        $this->assertSame(1, $service->inventoryMovements()->count());
+    }
+
     private function expectValidationField(string $field, callable $operation): void
     {
         try {
